@@ -1096,7 +1096,7 @@ def render_booking_website_html(
     <footer class="site-footer">
         <div class="container site-footer__inner">
             <span>{safe_studio} ({safe_addr})</span>
-            <span>Система онлайн-запису JuNailCRM</span>
+            <span>Система онлайн-запису JuNailCRM · <a class="link" href="/admin">Кабінет майстра</a></span>
         </div>
     </footer>
 

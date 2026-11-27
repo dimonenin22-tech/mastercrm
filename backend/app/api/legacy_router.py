@@ -15,7 +15,7 @@ import pytz
 import os
 import uuid
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response, status
-from fastapi.responses import JSONResponse
+from fastapi.responses import HTMLResponse, JSONResponse
 from sqlalchemy import func, select, or_, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
@@ -243,6 +243,35 @@ async def render_public_landing_page() -> str:
         jar_link=jar_link,
         today_str=today_str,
     )
+
+
+async def render_admin_panel_page() -> str:
+    from app.database import AsyncSessionLocal
+    from app.web_admin import render_admin_panel_html
+
+    async with AsyncSessionLocal() as db:
+        settings_map = await get_studio_settings_map(db)
+        studio_name = settings_map.get("studio_name", "JuNail Studio")
+        bot_username = settings_map.get("bot_username", "zachanails_bot").replace("@", "")
+        cat_res = await db.execute(
+            select(ServiceCategory)
+            .where(ServiceCategory.deleted.is_(False), ServiceCategory.is_active.is_(True))
+            .order_by(ServiceCategory.order_index.asc())
+        )
+        categories_data = [{"id": c.id, "name": c.name} for c in cat_res.scalars().all()]
+
+    today_str = datetime.now(pytz.timezone(settings.TIMEZONE)).strftime("%Y-%m-%d")
+    return render_admin_panel_html(
+        studio_name=studio_name,
+        bot_username=bot_username,
+        categories_data=categories_data,
+        today_str=today_str,
+    )
+
+
+@router.get("/admin", response_class=HTMLResponse)
+async def public_admin_page() -> HTMLResponse:
+    return HTMLResponse(content=await render_admin_panel_page())
 
 
 @router.get("/api/public/studio")
@@ -1587,6 +1616,8 @@ async def unified_exec(
         srv = await db.get(Service, s_id)
         if not srv or srv.deleted:
             return ApiResponse.fail("NOT_FOUND", "Послугу не знайдено")
+        if "category_id" in body:
+            srv.category_id = body["category_id"]
         if "title" in body:
             srv.title = body["title"]
         if "price" in body:
@@ -1599,7 +1630,7 @@ async def unified_exec(
             srv.is_active = bool(body["is_active"])
         srv.mark_updated()
         await db.commit()
-        return ApiResponse.ok(ServiceDto.model_validate(srv).model_dump())
+        return ApiResponse.ok(ServiceDto.model_validate(srv).model_dump(mode="json"))
 
     if action == "service_delete":
         s_id = body.get("service_id")
@@ -1854,8 +1885,8 @@ async def unified_exec(
 
         return ApiResponse.ok({
             "master_id": m_id,
-            "schedules": [ScheduleDto.model_validate(s).model_dump() for s in schedules],
-            "exceptions": [ScheduleExceptionDto.model_validate(e).model_dump() for e in exceptions]
+            "schedules": [ScheduleDto.model_validate(s).model_dump(mode="json") for s in schedules],
+            "exceptions": [ScheduleExceptionDto.model_validate(e).model_dump(mode="json") for e in exceptions]
         })
 
     # 18. Action: schedule_update
@@ -1965,5 +1996,59 @@ async def unified_exec(
             v.soft_delete()
         await db.commit()
         return ApiResponse.ok({"message": "Демо-дані успішно очищено. Налаштування студії та майстри збережені."})
+
+    # 22. Web Admin helpers (auth_logout, waiting_list_get, waiting_list_close, schedule_exception_delete)
+    if action == "auth_logout":
+        auth_header = request.headers.get("authorization", "")
+        if auth_header.startswith("Bearer "):
+            tok = auth_header.replace("Bearer ", "").strip()
+            dev_res = await db.execute(select(Device).where(Device.device_token == tok, Device.deleted.is_(False)))
+            dev = dev_res.scalar_one_or_none()
+            if dev:
+                dev.is_active = False
+                dev.mark_updated()
+                await db.commit()
+        return ApiResponse.ok({"message": "Вихід виконано"})
+
+    if action == "waiting_list_get":
+        wl_stmt = (
+            select(WaitingList)
+            .options(selectinload(WaitingList.client))
+            .where(WaitingList.deleted.is_(False), WaitingList.status == "ACTIVE")
+            .order_by(WaitingList.preferred_date.asc(), WaitingList.created_at.desc())
+        )
+        wl_rows = (await db.execute(wl_stmt)).scalars().all()
+        srv_res = await db.execute(select(Service).where(Service.deleted.is_(False)))
+        srv_map = {s.id: s.title for s in srv_res.scalars().all()}
+        return ApiResponse.ok([
+            {
+                "id": w.id,
+                "preferred_date": w.preferred_date,
+                "client_name": w.client.first_name if w.client else "Клієнт",
+                "client_phone": w.client.phone if w.client else "",
+                "service_title": srv_map.get(w.service_id, "") if w.service_id else "",
+                "status": w.status,
+            }
+            for w in wl_rows
+        ])
+
+    if action == "waiting_list_close":
+        w_id = body.get("id")
+        wl = await db.get(WaitingList, w_id) if w_id else None
+        if not wl or wl.deleted:
+            return ApiResponse.fail("NOT_FOUND", "Заявку не знайдено")
+        wl.status = "CLOSED"
+        wl.mark_updated()
+        await db.commit()
+        return ApiResponse.ok({"id": w_id, "status": "CLOSED"})
+
+    if action == "schedule_exception_delete":
+        ex_id = body.get("id")
+        exc = await db.get(ScheduleException, ex_id) if ex_id else None
+        if not exc or exc.deleted:
+            return ApiResponse.fail("NOT_FOUND", "Виняток не знайдено")
+        exc.soft_delete()
+        await db.commit()
+        return ApiResponse.ok({"id": ex_id, "deleted": True})
 
     return ApiResponse.fail("UNKNOWN_ACTION", f"Невідомий екшен: {action}")

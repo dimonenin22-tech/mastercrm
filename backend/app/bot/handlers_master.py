@@ -36,8 +36,8 @@ def get_kyiv_today() -> str:
     return datetime.now(kyiv_tz).strftime("%Y-%m-%d")
 
 
-# 1. /login - Master Link & 6-digit OTP for Android
-@master_router.message(Command("login"))
+# 1. /login / /webadmin - Master Link & 6-digit dynamic OTP for Android & Web Admin
+@master_router.message(Command("login", "webadmin"))
 async def cmd_login(message: Message) -> None:
     chat_id = message.from_user.id if message.from_user else 0
     username = message.from_user.full_name if message.from_user else "Майстер"
@@ -100,10 +100,12 @@ async def cmd_login(message: Message) -> None:
 
     text = (
         f"🔐 <b>Авторизація майстра: {html.escape(master.name)}</b>\n\n"
-        f"Ваш одноразовий 6-значний код для входу в Android-додаток:\n"
+        f"Ваш динамічний 6-значний одноразовий пароль:\n"
         f"👉 <code>{otp}</code> 👈\n\n"
         f"⏳ Код дійсний <b>15 хвилин</b>.\n"
-        f"Відкрийте JuNailCRM на вашому Android-пристрої та введіть цей код для синхронізації."
+        f"Підходить для входу у:\n"
+        f"• <b>Android-додаток JuNailCRM</b>\n"
+        f"• <b>Веб-адмінку на сайті</b> (розділ <code>/admin</code>)"
     )
     await message.answer(text, parse_mode="HTML")
 
