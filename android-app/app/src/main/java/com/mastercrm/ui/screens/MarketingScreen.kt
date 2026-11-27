@@ -7,6 +7,7 @@ import android.text.Layout
 import android.text.StaticLayout
 import android.text.TextPaint
 import android.text.TextUtils
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -36,6 +37,7 @@ import androidx.compose.ui.window.Dialog
 import androidx.core.content.FileProvider
 import com.mastercrm.MasterCrmApp
 import com.mastercrm.data.local.entity.ReviewEntity
+import com.mastercrm.ui.theme.*
 import java.io.File
 import java.io.FileOutputStream
 import java.time.LocalDate
@@ -479,7 +481,7 @@ object CanvaStoryRenderer {
 
     fun shareBitmapToStories(context: Context, bitmap: Bitmap) {
         val dir = File(context.cacheDir, "stories").apply { mkdirs() }
-        val file = File(dir, "mastercrm_story_${System.currentTimeMillis()}.png")
+        val file = File(dir, "junail_story_${System.currentTimeMillis()}.png")
         FileOutputStream(file).use { out ->
             bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
         }
@@ -499,7 +501,7 @@ object CanvaStoryRenderer {
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun MarketingStudioScreen(
-    studioName: String = "MasterCRM Studio",
+    studioName: String = "JuNail Studio",
     // Функція, що повертає РЕАЛЬНО вільні віконця з локальної Room БД на вибрану дату
     getRealFreeSlotsForDate: (String) -> List<String>,
     initialServices: List<ServiceStoryItem>,
@@ -664,7 +666,7 @@ fun MarketingStudioScreen(
 
             // 3. ВИБІР ОДНОГО З 5 СТИЛІВ CANVA
             item {
-                Text("🎨 Стиль оформлення Canva (5 шаблонів):", style = MaterialTheme.typography.titleSmall)
+                Text("Стиль оформлення Canva (5 шаблонів):", style = MaterialTheme.typography.titleSmall)
                 Spacer(Modifier.height(8.dp))
                 LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     items(CanvaStyle.entries) { style ->
@@ -688,7 +690,7 @@ fun MarketingStudioScreen(
                 item {
                     OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
-                            Text("📅 1. Оберіть день (підтягуються реально вільні вікна):", style = MaterialTheme.typography.titleSmall)
+                            Text("1. Оберіть день (підтягуються реально вільні вікна):", style = MaterialTheme.typography.titleSmall)
                             LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                 items(next7Days) { d ->
                                     val label = d.format(DateTimeFormatter.ofPattern("dd.MM (EE)", Locale("uk", "UA")))
@@ -702,7 +704,7 @@ fun MarketingStudioScreen(
 
                             HorizontalDivider()
 
-                            Text("⏰ 2. Натисніть на час, щоб прибрати або додати на картинку:", style = MaterialTheme.typography.titleSmall)
+                            Text("2. Натисніть на час, щоб прибрати або додати на картинку:", style = MaterialTheme.typography.titleSmall)
                             FlowRow(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                                 verticalArrangement = Arrangement.spacedBy(8.dp)
@@ -746,12 +748,12 @@ fun MarketingStudioScreen(
                             }
                             HorizontalDivider()
                             Text(
-                                "💅 Оберіть послуги для генерації прайсу (вимкнені залишаються в базі, але ховаються з картинки):",
+                                "Оберіть послуги для генерації прайсу (вимкнені залишаються в базі, але ховаються з картинки):",
                                 style = MaterialTheme.typography.titleSmall
                             )
 
                             serviceItems.forEachIndexed { idx, srv ->
-                                ElevatedCard(
+                                Card(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .clickable {
@@ -759,7 +761,10 @@ fun MarketingStudioScreen(
                                                 it[idx] = srv.copy(includedInStory = !srv.includedInStory)
                                             }
                                         },
-                                    shape = RoundedCornerShape(12.dp)
+                                    shape = RoundedCornerShape(12.dp),
+                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                                    border = BorderStroke(1.dp, DividerColor),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                                 ) {
                                     Row(
                                         modifier = Modifier
@@ -793,7 +798,7 @@ fun MarketingStudioScreen(
                     OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
                         Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                             if (allReviews.isNotEmpty()) {
-                                Text("⭐ Швидкий вибір із відгуків клієнтів (в 1 клік):", style = MaterialTheme.typography.titleSmall)
+                                Text("Швидкий вибір із відгуків клієнтів (в 1 клік):", style = MaterialTheme.typography.titleSmall)
                                 LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                                     items(allReviews.take(15)) { rv ->
                                         AssistChip(
@@ -804,9 +809,9 @@ fun MarketingStudioScreen(
                                                 reviewStars = rv.rating
                                             },
                                             label = {
-                                                val badge = if (rv.reviewType == "WEAR_2WEEKS") "✨ 2 тиж: " else "💅 "
+                                                val badge = if (rv.reviewType == "WEAR_2WEEKS") "2 тиж: " else ""
                                                 val shortText = (rv.comment ?: "").take(20)
-                                                Text("$badge${rv.rating}⭐ ${rv.clientName}: $shortText…")
+                                                Text("$badge${rv.rating}/5 ${rv.clientName}: $shortText…")
                                             }
                                         )
                                     }
@@ -814,14 +819,14 @@ fun MarketingStudioScreen(
                                 HorizontalDivider()
                             }
 
-                            Text("👤 1. Оберіть клієнта з бази (опціонально) або редагуйте вручну:", style = MaterialTheme.typography.titleSmall)
+                            Text("1. Оберіть клієнта з бази (опціонально) або редагуйте вручну:", style = MaterialTheme.typography.titleSmall)
 
                             ExposedDropdownMenuBox(
                                 expanded = clientDropdownExpanded,
                                 onExpandedChange = { clientDropdownExpanded = !clientDropdownExpanded }
                             ) {
                                 OutlinedTextField(
-                                    value = selectedClient?.name ?: "✍️ Вільний ввід (Без прив'язки)",
+                                    value = selectedClient?.name ?: "Вільний ввід (Без прив'язки)",
                                     onValueChange = {},
                                     readOnly = true,
                                     singleLine = true,
@@ -834,7 +839,7 @@ fun MarketingStudioScreen(
                                     onDismissRequest = { clientDropdownExpanded = false }
                                 ) {
                                     DropdownMenuItem(
-                                        text = { Text("✍️ Вільний ввід (Без прив'язки до клієнта)") },
+                                        text = { Text("Вільний ввід (Без прив'язки до клієнта)") },
                                         onClick = {
                                             selectedClient = null
                                             clientDropdownExpanded = false
@@ -958,9 +963,9 @@ fun MarketingStudioScreen(
             StoryMode.ALL_REVIEWS_LIST -> {
                 item {
                     Text(
-                        text = "⭐ Усі збережені відгуки студії (${allReviews.size})",
+                        text = "Усі збережені відгуки (${allReviews.size})",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.SemiBold
                     )
                 }
 
@@ -968,8 +973,10 @@ fun MarketingStudioScreen(
                     item {
                         Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f))
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, DividerColor),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
                             Column(
                                 modifier = Modifier.fillMaxWidth().padding(24.dp),
@@ -987,10 +994,12 @@ fun MarketingStudioScreen(
                     }
                 } else {
                     items(allReviews, key = { it.id }) { rev ->
-                        ElevatedCard(
+                        Card(
                             modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(16.dp),
-                            colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface)
+                            shape = RoundedCornerShape(14.dp),
+                            colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                            border = BorderStroke(1.dp, DividerColor),
+                            elevation = CardDefaults.cardElevation(defaultElevation = 0.dp)
                         ) {
                             Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                                 Row(
@@ -1003,13 +1012,13 @@ fun MarketingStudioScreen(
                                         onClick = {},
                                         label = {
                                             Text(
-                                                if (isWear) "✨ Через 2 тижні (Носка)" else "💅 Після візиту (10 хв)",
+                                                if (isWear) "Через 2 тижні (Носка)" else "Після візиту (10 хв)",
                                                 fontSize = 11.sp,
                                                 fontWeight = FontWeight.SemiBold
                                             )
                                         }
                                     )
-                                    Text("⭐".repeat(rev.rating.coerceIn(1, 5)), fontSize = 14.sp)
+                                    Text("${rev.rating.coerceIn(1, 5)} / 5", fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = StatusPending)
                                 }
 
                                 Row(
@@ -1021,10 +1030,10 @@ fun MarketingStudioScreen(
                                         Text(
                                             text = rev.clientName.ifBlank { "Клієнт" },
                                             style = MaterialTheme.typography.titleMedium,
-                                            fontWeight = FontWeight.Bold
+                                            fontWeight = FontWeight.SemiBold
                                         )
                                         Text(
-                                            text = "💅 ${rev.serviceTitle.ifBlank { "Манікюр" }}",
+                                            text = rev.serviceTitle.ifBlank { "Манікюр" },
                                             style = MaterialTheme.typography.bodySmall,
                                             color = MaterialTheme.colorScheme.primary
                                         )
@@ -1065,7 +1074,7 @@ fun MarketingStudioScreen(
                                 ) {
                                     Icon(Icons.Default.AutoAwesome, contentDescription = null, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(6.dp))
-                                    Text("✨ В Сторіс (Автозаповнення)")
+                                    Text("В Сторіс (Автозаповнення)")
                                 }
                             }
                         }
@@ -1077,9 +1086,9 @@ fun MarketingStudioScreen(
         if (selectedMode != StoryMode.ALL_REVIEWS_LIST) {
             // 5. РЕДАГУВАННЯ ЗАГОЛОВКА ТА ПІДПИСУ СТОРІС
             item {
-                OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(16.dp)) {
+                OutlinedCard(modifier = Modifier.fillMaxWidth(), shape = RoundedCornerShape(14.dp)) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                        Text("✏️ Тексти на шаблоні:", style = MaterialTheme.typography.titleSmall)
+                        Text("Тексти на шаблоні:", style = MaterialTheme.typography.titleSmall)
                         OutlinedTextField(
                             value = headerText,
                             onValueChange = { headerText = it },
@@ -1239,8 +1248,20 @@ fun MarketingScreen() {
         }
     }
 
+    var studioTitle by remember { mutableStateOf("JuNail Studio") }
+    LaunchedEffect(Unit) {
+        try {
+            val resp = app.apiClient.getApiService().executeAction("settings_get", emptyMap<String, Any>())
+            if (resp.success && resp.data is Map<*, *>) {
+                val map = resp.data as Map<String, Any>
+                val sName = map["studio_name"]?.toString()?.trim()
+                if (!sName.isNullOrEmpty()) studioTitle = sName
+            }
+        } catch (_: Exception) {}
+    }
+
     MarketingStudioScreen(
-        studioName = "MasterCRM Studio",
+        studioName = studioTitle,
         getRealFreeSlotsForDate = { dateIso ->
             val dayApps = appointmentEntities.filter { it.date == dateIso && !it.status.startsWith("CANCELLED") }
             val standardSlots = listOf("09:00", "10:00", "11:00", "12:00", "13:30", "15:00", "16:30", "18:00")

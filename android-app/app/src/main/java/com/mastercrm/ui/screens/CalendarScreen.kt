@@ -1,5 +1,6 @@
 package com.mastercrm.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.*
@@ -8,6 +9,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
+import androidx.compose.material.icons.rounded.*
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.draw.clip
@@ -16,6 +18,7 @@ import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -216,14 +219,16 @@ fun CalendarScreen() {
                         )
                         if (upcomingApts.isNotEmpty()) {
                             Text(
-                                text = "📌 Найближчі активні записи:",
-                                fontWeight = FontWeight.Bold,
+                                text = "Найближчі активні записи:",
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 15.sp,
                                 color = MaterialTheme.colorScheme.onSurface
                             )
                             upcomingApts.forEach { upcoming ->
                                 Card(
-                                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+                                    colors = CardDefaults.cardColors(containerColor = SurfaceCard),
+                                    border = BorderStroke(1.dp, DividerColor),
+                                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                     shape = RoundedCornerShape(12.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
@@ -237,13 +242,17 @@ fun CalendarScreen() {
                                         verticalAlignment = Alignment.CenterVertically
                                     ) {
                                         Column {
-                                            Text(text = "📅 ${upcoming.date} о ${upcoming.startTime}", fontWeight = FontWeight.Bold, color = RosePrimary)
+                                            Text(
+                                                text = "${upcoming.date} о ${upcoming.startTime}",
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = RosePrimary,
+                                                style = TextStyle(fontFeatureSettings = "tnum")
+                                            )
                                             Text(text = "Послуга: ${servicesMap[upcoming.serviceId]?.title ?: "Манікюр"}", fontSize = 13.sp)
-                                            Text(text = "Клієнт: ${clientsMap[upcoming.clientId]?.firstName ?: "Клієнт"}", fontSize = 12.sp, color = Color.Gray)
+                                            Text(text = "Клієнт: ${clientsMap[upcoming.clientId]?.firstName ?: "Клієнт"}", fontSize = 12.sp, color = TextSecondary)
                                         }
-                                        Button(
-                                            onClick = { try { selectedDate = LocalDate.parse(upcoming.date) } catch (_: Exception) {} },
-                                            colors = ButtonDefaults.buttonColors(containerColor = RosePrimary)
+                                        OutlinedButton(
+                                            onClick = { try { selectedDate = LocalDate.parse(upcoming.date) } catch (_: Exception) {} }
                                         ) {
                                             Text("Перейти", fontSize = 12.sp)
                                         }
@@ -319,6 +328,7 @@ fun CalendarScreen() {
         CreateAppointmentDialog(
             selectedDate = dateStr,
             services = services,
+            existingAppointments = appointments,
             onDismiss = { showCreateDialog = false },
             onConfirm = { clientName, clientPhone, srvId, startTime, price ->
                 scope.launch {
@@ -351,8 +361,9 @@ fun CalendarScreen() {
                         updatedAt = ""
                     )
                     app.database.appointmentDao().insertOrUpdate(newEntity)
+                    showCreateDialog = false
 
-                    // Queue mutation to backend
+                    // Queue mutation to backend and sync client resolution
                     app.syncRepository.queueMutation(
                         action = "appointment_create",
                         payload = mapOf(
@@ -368,7 +379,7 @@ fun CalendarScreen() {
                             "status" to "CONFIRMED"
                         )
                     )
-                    showCreateDialog = false
+                    app.syncRepository.performSync()
                 }
             }
         )
@@ -412,7 +423,7 @@ fun CalendarScreen() {
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = StatusCompleted)
                 ) {
-                    Text("✅ Так, виконано — заповнити бриф")
+                    Text("Так, виконано і заповнити бриф")
                 }
             },
             dismissButton = {
@@ -450,9 +461,10 @@ fun AppointmentCard(
     }
 
     Card(
-        shape = RoundedCornerShape(16.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+        border = BorderStroke(1.dp, DividerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
@@ -463,18 +475,19 @@ fun AppointmentCard(
             ) {
                 Text(
                     text = "${appointment.startTime} - ${appointment.endTime}",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 16.sp
+                    fontWeight = FontWeight.SemiBold,
+                    fontSize = 16.sp,
+                    style = TextStyle(fontFeatureSettings = "tnum")
                 )
                 Box(
                     modifier = Modifier
-                        .background(statusColor.copy(alpha = 0.15f), RoundedCornerShape(8.dp))
+                        .background(statusColor.copy(alpha = 0.12f), RoundedCornerShape(8.dp))
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Text(
                         text = statusLabel,
                         color = statusColor,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp
                     )
                 }
@@ -483,8 +496,14 @@ fun AppointmentCard(
             Spacer(modifier = Modifier.height(8.dp))
 
             Text(text = serviceTitle, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
-            Text(text = "$clientName ($clientPhone)", color = Color.Gray, fontSize = 13.sp)
-            Text(text = "${appointment.totalPrice.toInt()} грн", fontWeight = FontWeight.Bold, color = RosePrimary, fontSize = 14.sp)
+            Text(text = "$clientName ($clientPhone)", color = TextSecondary, fontSize = 13.sp)
+            Text(
+                text = "${appointment.totalPrice.toInt()} грн",
+                fontWeight = FontWeight.SemiBold,
+                color = RosePrimary,
+                fontSize = 14.sp,
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
 
             if (!appointment.receiptPhotoUrl.isNullOrBlank()) {
                 Spacer(modifier = Modifier.height(8.dp))
@@ -492,14 +511,20 @@ fun AppointmentCard(
                     onClick = { showReceiptDialog = true },
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(10.dp),
-                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color(0xFF2E7D32))
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusCompleted)
                 ) {
-                    Text("🧾 Переглянути чек оплати (${appointment.depositAmount.toInt()} ₴)", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                    Icon(Icons.Rounded.ReceiptLong, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        "Переглянути чек оплати (${appointment.depositAmount.toInt()} грн)",
+                        fontWeight = FontWeight.SemiBold,
+                        fontSize = 13.sp
+                    )
                 }
             }
 
             Spacer(modifier = Modifier.height(12.dp))
-            Divider(color = DividerColor)
+            HorizontalDivider(color = DividerColor)
             Spacer(modifier = Modifier.height(8.dp))
 
             // Action Buttons
@@ -511,7 +536,7 @@ fun AppointmentCard(
                 when (appointment.status) {
                     "PENDING" -> {
                         TextButton(onClick = onOpenBrief) {
-                            Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Бриф", fontSize = 13.sp)
                         }
@@ -520,19 +545,21 @@ fun AppointmentCard(
                                 onClick = { onStatusChange("CONFIRMED") },
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text("✅ Підтвердити", fontSize = 12.sp)
+                                Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Підтвердити", fontSize = 12.sp)
                             }
                             OutlinedButton(
                                 onClick = { onStatusChange("CANCELLED_BY_MASTER") },
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp)
                             ) {
-                                Text("❌ Відхилити", fontSize = 12.sp, color = StatusCancelled)
+                                Text("Відхилити", fontSize = 12.sp, color = StatusCancelled)
                             }
                         }
                     }
                     "CONFIRMED" -> {
                         TextButton(onClick = onOpenBrief) {
-                            Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Бриф", fontSize = 13.sp)
                         }
@@ -542,22 +569,24 @@ fun AppointmentCard(
                                 colors = ButtonDefaults.buttonColors(containerColor = StatusCompleted),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                             ) {
-                                Text("✨ Виконано", fontSize = 12.sp)
+                                Icon(Icons.Rounded.TaskAlt, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Виконано", fontSize = 12.sp)
                             }
                             IconButton(onClick = { onStatusChange("CANCELLED_BY_MASTER") }) {
-                                Icon(Icons.Default.Cancel, contentDescription = "Скасувати", tint = StatusCancelled)
+                                Icon(Icons.Rounded.Cancel, contentDescription = "Скасувати", tint = StatusCancelled)
                             }
                         }
                     }
                     "COMPLETED" -> {
                         Surface(
-                            color = Color(0xFFE8F5E9),
+                            color = StatusCompleted.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                "✅ Роботу виконано",
-                                color = Color(0xFF2E7D32),
-                                fontWeight = FontWeight.Bold,
+                                "Роботу виконано",
+                                color = StatusCompleted,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                             )
@@ -566,26 +595,26 @@ fun AppointmentCard(
                             onClick = onOpenBrief,
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
-                            Text("📋 Редагувати бриф", fontSize = 12.sp)
+                            Text("Редагувати бриф", fontSize = 12.sp)
                         }
                     }
                     else -> {
                         Surface(
-                            color = Color(0xFFFFEBEE),
+                            color = StatusCancelled.copy(alpha = 0.12f),
                             shape = RoundedCornerShape(8.dp)
                         ) {
                             Text(
-                                "❌ Скасовано",
+                                "Скасовано",
                                 color = StatusCancelled,
-                                fontWeight = FontWeight.Bold,
+                                fontWeight = FontWeight.SemiBold,
                                 fontSize = 12.sp,
                                 modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                             )
                         }
                         TextButton(onClick = onOpenBrief) {
-                            Icon(Icons.Default.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.EditNote, contentDescription = null, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(4.dp))
                             Text("Бриф", fontSize = 13.sp)
                         }
@@ -637,6 +666,7 @@ fun AppointmentCard(
 fun CreateAppointmentDialog(
     selectedDate: String,
     services: List<com.mastercrm.data.local.entity.ServiceEntity>,
+    existingAppointments: List<AppointmentEntity> = emptyList(),
     onDismiss: () -> Unit,
     onConfirm: (name: String, phone: String, srvId: String, time: String, price: Double) -> Unit
 ) {
@@ -729,17 +759,55 @@ fun CreateAppointmentDialog(
         confirmButton = {
             Button(
                 onClick = {
+                    val trimmedName = name.trim()
+                    val cleanDigits = phone.replace(Regex("[^0-9]"), "")
+                    val trimmedTime = time.trim()
+                    if (trimmedName.isEmpty()) {
+                        errorMessage = "Введіть ім'я клієнта"
+                        return@Button
+                    }
+                    if (cleanDigits.length < 9) {
+                        errorMessage = "Введіть коректний номер телефону"
+                        return@Button
+                    }
+                    if (!Regex("^([01]?\\d|2[0-3]):[0-5]\\d$").matches(trimmedTime)) {
+                        errorMessage = "Вкажіть час у форматі ГГ:ХХ (напр. 10:30)"
+                        return@Button
+                    }
+                    val p = priceText.toDoubleOrNull()
+                    if (p == null || p <= 0.0) {
+                        errorMessage = "Вкажіть коректну вартість"
+                        return@Button
+                    }
+                    val timeParts = trimmedTime.split(":")
+                    val enteredMin = (timeParts[0].toIntOrNull() ?: 0) * 60 + (timeParts[1].toIntOrNull() ?: 0)
                     if (selectedDate == todayStr) {
-                        val timeParts = time.split(":")
-                        val enteredMin = (timeParts.getOrNull(0)?.toIntOrNull() ?: 0) * 60 + (timeParts.getOrNull(1)?.toIntOrNull() ?: 0)
                         val now = java.time.LocalTime.now()
                         if (enteredMin < (now.hour * 60 + now.minute)) {
                             errorMessage = "Обраний час вже минув сьогодні!"
                             return@Button
                         }
                     }
-                    val p = priceText.toDoubleOrNull() ?: 500.0
-                    onConfirm(name, phone, selectedServiceId, time, p)
+                    val durWithBuf = (currentService?.durationMinutes ?: 60) + (currentService?.bufferMinutes ?: 0)
+                    val slotEnd = enteredMin + durWithBuf
+                    val hasConflict = existingAppointments.any { ex ->
+                        if (ex.deleted || ex.status == "CANCELLED_BY_CLIENT" || ex.status == "CANCELLED_BY_MASTER") {
+                            false
+                        } else {
+                            val sp = ex.startTime.split(":")
+                            val ep = ex.endTime.split(":")
+                            if (sp.size == 2 && ep.size == 2) {
+                                val exS = (sp[0].toIntOrNull() ?: 0) * 60 + (sp[1].toIntOrNull() ?: 0)
+                                val exE = (ep[0].toIntOrNull() ?: 0) * 60 + (ep[1].toIntOrNull() ?: 0)
+                                enteredMin < exE && slotEnd > exS
+                            } else false
+                        }
+                    }
+                    if (hasConflict) {
+                        errorMessage = "Цей час перетинається з іншим записом у розкладі"
+                        return@Button
+                    }
+                    onConfirm(trimmedName, phone.trim(), selectedServiceId, String.format("%02d:%02d", timeParts[0].toInt(), timeParts[1].toInt()), p)
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = RosePrimary)
             ) {

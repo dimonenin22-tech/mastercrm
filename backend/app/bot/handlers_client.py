@@ -17,6 +17,19 @@ from aiogram.types import CallbackQuery, Message, ReplyKeyboardRemove, InlineKey
 from sqlalchemy import select, or_
 from sqlalchemy.orm import selectinload
 
+from app.booking_engine import (
+    booking_lock,
+    calculate_end_time,
+    check_slot_conflict,
+    compute_available_slots,
+    compute_deposit_requirement,
+    format_time_str,
+    get_primary_master,
+    get_studio_settings_map,
+    notify_masters_new_booking,
+    resolve_or_create_client,
+    time_to_minutes,
+)
 from app.bot.fsm import BookingStates, ReceiptUploadStates, ReviewStates, WaitingListStates
 from app.bot.keyboards import (
     create_inline_calendar,
@@ -39,6 +52,7 @@ from app.config import settings
 from app.database import AsyncSessionLocal
 from app.models import (
     Appointment,
+    AppointmentHistory,
     Client,
     Device,
     Master,
@@ -61,36 +75,6 @@ client_router = Router(name="client_router")
 def get_kyiv_today() -> str:
     kyiv_tz = pytz.timezone(settings.TIMEZONE)
     return datetime.now(kyiv_tz).strftime("%Y-%m-%d")
-
-
-def format_time_str(t_str: str) -> str:
-    if t_str and t_str.isdigit() and len(t_str) <= 2:
-        return f"{int(t_str):02d}:00"
-    return t_str
-
-
-def time_to_minutes(t_str: str) -> int:
-    try:
-        if ":" not in t_str and t_str.isdigit():
-            t_str = f"{int(t_str):02d}:00"
-        h, m = map(int, t_str.split(":"))
-        return h * 60 + m
-    except Exception:
-        return 0
-
-
-def calculate_end_time(start_str: str, duration_minutes: int) -> str:
-    try:
-        if ":" not in start_str and start_str.isdigit():
-            start_str = f"{int(start_str):02d}:00"
-        parts = start_str.split(":")
-        start_min = int(parts[0]) * 60 + int(parts[1])
-        end_min = start_min + duration_minutes
-        h = end_min // 60
-        m = end_min % 60
-        return f"{h:02d}:{m:02d}"
-    except Exception:
-        return "11:00"
 
 
 # 1. /start and Main Menu
@@ -448,26 +432,13 @@ async def cb_waitlist_day(callback: CallbackQuery) -> None:
     first_name = callback.from_user.first_name if callback.from_user else "Клієнт"
 
     async with AsyncSessionLocal() as db:
-        c_res = await db.execute(
-            select(Client).where(
-                or_(Client.telegram_id == tg_id, Client.telegram_id == int(tg_id)),
-                Client.deleted.is_(False)
-            )
-        )
-        client = c_res.scalars().first()
-        if not client:
-            client = Client(
-                telegram_id=tg_id,
-                first_name=first_name,
-                phone="",
-            )
-            db.add(client)
-            await db.flush()
+        client = await resolve_or_create_client(db, first_name=first_name, phone="", tg_id=tg_id)
+        master = await get_primary_master(db)
 
         wl = WaitingList(
             client_id=client.id,
-            master_id="m-01",
-            service_id="",
+            master_id=master.id if master else None,
+            service_id=None,
             preferred_date=chosen_date,
             status="ACTIVE"
         )
@@ -703,97 +674,15 @@ async def process_date_selected(callback: CallbackQuery, state: FSMContext) -> N
     service_id = data.get("service_id")
 
     async with AsyncSessionLocal() as db:
-        srv = await db.get(Service, service_id)
+        master_id, free_slots, srv, master = await compute_available_slots(db, service_id, chosen_date)
         if not srv:
             await callback.answer("Послугу не знайдено.", show_alert=True)
             return
-
-        # Get active master (first active owner/master)
-        m_res = await db.execute(select(Master).where(Master.is_active.is_(True), Master.deleted.is_(False)))
-        master = m_res.scalars().first()
         if not master:
             await callback.answer("Наразі немає активних майстрів.", show_alert=True)
             return
 
-        await state.update_data(master_id=master.id)
-
-        # 1. Schedule & ScheduleException check
-        exc_stmt = select(ScheduleException).where(
-            ScheduleException.master_id == master.id,
-            ScheduleException.date == chosen_date,
-            ScheduleException.deleted.is_(False)
-        )
-        exc_res = await db.execute(exc_stmt)
-        sched_exc = exc_res.scalar_one_or_none()
-
-        day_start = 9 * 60
-        day_end = 19 * 60
-        slot_step = 30
-        is_day_off = False
-
-        if sched_exc and sched_exc.is_day_off:
-            is_day_off = True
-        elif sched_exc and sched_exc.start_time and sched_exc.end_time:
-            day_start = time_to_minutes(sched_exc.start_time)
-            day_end = time_to_minutes(sched_exc.end_time)
-        else:
-            try:
-                date_obj = datetime.strptime(chosen_date, "%Y-%m-%d")
-                weekday = date_obj.weekday()
-                sched_stmt = select(Schedule).where(
-                    Schedule.master_id == master.id,
-                    Schedule.day_of_week == weekday,
-                    Schedule.deleted.is_(False)
-                )
-                sched = (await db.execute(sched_stmt)).scalar_one_or_none()
-                if sched:
-                    if not sched.is_working_day:
-                        is_day_off = True
-                    else:
-                        day_start = time_to_minutes(sched.start_time)
-                        day_end = time_to_minutes(sched.end_time)
-                        slot_step = sched.slot_step_minutes or 30
-            except Exception:
-                pass
-
-        free_slots = []
-        if not is_day_off:
-            stmt = select(Appointment).where(
-                Appointment.master_id == master.id,
-                Appointment.date == chosen_date,
-                Appointment.deleted.is_(False),
-                Appointment.status.notin_(["CANCELLED_BY_CLIENT", "CANCELLED_BY_MASTER"])
-            )
-            existing = (await db.execute(stmt)).scalars().all()
-            occupied = []
-            for a in existing:
-                if a.start_time != "За домовленістю":
-                    occupied.append((time_to_minutes(a.start_time), time_to_minutes(a.end_time)))
-
-            dur = srv.duration_minutes + srv.buffer_minutes
-            cur_min = day_start
-            kyiv_tz = pytz.timezone(settings.TIMEZONE)
-            now_kyiv = datetime.now(kyiv_tz)
-            today_str = now_kyiv.strftime("%Y-%m-%d")
-            now_minutes = now_kyiv.hour * 60 + now_kyiv.minute
-
-            while cur_min + srv.duration_minutes <= day_end:
-                if chosen_date == today_str and cur_min <= now_minutes + 5:
-                    cur_min += slot_step
-                    continue
-
-                s_slot = cur_min
-                e_slot = cur_min + dur
-                conflict = False
-                for os, oe in occupied:
-                    if s_slot < oe and e_slot > os:
-                        conflict = True
-                        break
-                if not conflict:
-                    h = cur_min // 60
-                    m = cur_min % 60
-                    free_slots.append(f"{h:02d}:{m:02d}")
-                cur_min += slot_step
+        await state.update_data(master_id=master_id)
 
     await state.set_state(BookingStates.waiting_for_time)
     if free_slots:
@@ -919,8 +808,8 @@ async def process_time_selected(callback: CallbackQuery, state: FSMContext) -> N
 
             wl = WaitingList(
                 client_id=client.id,
-                master_id=data.get("master_id", "m-01"),
-                service_id=data.get("service_id", ""),
+                master_id=data.get("master_id") or None,
+                service_id=data.get("service_id") or None,
                 preferred_date=data.get("date", get_kyiv_today()),
                 status="ACTIVE"
             )
@@ -977,9 +866,20 @@ async def process_time_selected(callback: CallbackQuery, state: FSMContext) -> N
 @client_router.message(BookingStates.waiting_for_name, F.text)
 async def process_client_name(message: Message, state: FSMContext) -> None:
     text = message.text.strip()
-    if text in ["❌ Скасувати", "❌ Скасувати запис"]:
+    menu_cmds = {
+        "💅 Записатися",
+        "📅 Мої записи",
+        "📋 Прайс",
+        "🔔 Лист очікування",
+        "📞 Контакти",
+        "📸 Портфоліо",
+        "💬 Написати майстру",
+        "⭐️ Відгуки",
+        "📍 Контакти та адреса",
+    }
+    if text in ["❌ Скасувати", "❌ Скасувати запис"] or text.startswith("/") or text in menu_cmds:
         await state.clear()
-        await message.answer("Запис скасовано.", reply_markup=get_client_main_keyboard(), parse_mode="HTML")
+        await message.answer("Дію скасовано. Оберіть пункт у меню нижче:", reply_markup=get_client_main_keyboard(), parse_mode="HTML")
         return
 
     client_name = text
@@ -1060,7 +960,7 @@ async def finalize_booking(callback: CallbackQuery, state: FSMContext) -> None:
     await callback.answer()
     data = await state.get_data()
 
-    m_id = data.get("master_id", "m-01")
+    m_id = data.get("master_id")
     s_id = data.get("service_id")
     date_str = data.get("date")
     start_time = format_time_str(data.get("start_time", "10:00"))
@@ -1069,132 +969,92 @@ async def finalize_booking(callback: CallbackQuery, state: FSMContext) -> None:
     client_id = data.get("client_id")
     tg_id = callback.from_user.id if callback.from_user else 0
 
-    async with AsyncSessionLocal() as db:
-        # Load Client
-        client = None
-        if client_id:
-            client = await db.get(Client, client_id)
-        if not client:
-            c_stmt = select(Client).where(
-                or_(Client.telegram_id == tg_id, Client.phone == client_phone),
-                Client.deleted.is_(False)
-            )
-            client = (await db.execute(c_stmt)).scalars().first()
+    async with booking_lock:
+        async with AsyncSessionLocal() as db:
+            master = await get_primary_master(db, m_id)
+            if not master:
+                await callback.message.answer("❌ Наразі немає активного майстра для запису.")
+                return
+            m_id = master.id
 
-        if not client:
-            client = Client(
-                telegram_id=tg_id,
-                first_name=client_name,
-                phone=client_phone
-            )
-            db.add(client)
-            await db.flush()
+            srv = await db.get(Service, s_id) if s_id else None
+            if not srv or srv.deleted:
+                await state.clear()
+                await callback.message.answer("❌ Обрана послуга більше недоступна.", reply_markup=get_client_main_keyboard())
+                return
 
-        srv = await db.get(Service, s_id)
-        srv_title = srv.title if srv else "Процедура"
-        srv_price = srv.price if srv else Decimal("500.00")
-        dur = srv.duration_minutes if srv else 60
+            srv_title = srv.title
+            srv_price = srv.price
+            end_time = calculate_end_time(start_time, srv.duration_minutes) if start_time != "За домовленістю" else "За домовленістю"
 
-        end_time = calculate_end_time(start_time, dur) if start_time != "За домовленістю" else "За домовленістю"
-
-        # Check settings for deposit
-        set_res = await db.execute(select(StudioSetting).where(StudioSetting.deleted.is_(False)))
-        st_map = {s.key: s.value for s in set_res.scalars().all()}
-
-        # Apply loyalty discount if set
-        discount_p = client.discount_percent or 0
-        if discount_p > 0:
-            srv_price = Decimal(str(round(float(srv_price) * (100 - discount_p) / 100.0, 2)))
-
-        deposit_mode = st_map.get("deposit_mode", "NONE")
-        if st_map.get("deposit_required", "false").lower() == "true":
-            deposit_mode = "ALL"
-
-        is_first_time = (client.total_visits or 0) == 0
-        if deposit_mode == "ALL":
-            deposit_required = True
-        elif deposit_mode == "FIRST_TIME":
-            deposit_required = is_first_time
-        else:
-            deposit_required = False
-
-        deposit_val = Decimal(st_map.get("deposit_amount", "200.00")) if deposit_required else Decimal("0.00")
-
-        if client.is_blacklisted:
-            deposit_required = True
-            if deposit_val <= Decimal("0.00"):
-                deposit_val = Decimal(st_map.get("deposit_amount", "200.00"))
-
-        card_details = st_map.get("card_details", "5375 4141 1234 5678 (Анастасія)")
-        jar_link = st_map.get("jar_link", "https://send.monobank.ua/jar/123456")
-
-        now_utc = utc_now()
-        apt = Appointment(
-            master_id=m_id,
-            client_id=client.id,
-            service_id=s_id,
-            date=date_str,
-            start_time=start_time,
-            end_time=end_time,
-            status="PENDING",
-            total_price=srv_price,
-            deposit_amount=deposit_val,
-            is_deposit_paid=False,
-            cancellation_reason="",
-            created_at=now_utc,
-            updated_at=now_utc
-        )
-        db.add(apt)
-        await db.commit()
-        await db.refresh(apt)
-
-        # Collect all recipient chat IDs for masters
-        recipients = set()
-        master = await db.get(Master, m_id)
-        if master and master.telegram_chat_id:
-            recipients.add(master.telegram_chat_id)
-
-        all_masters = (await db.execute(select(Master).where(Master.is_active.is_(True), Master.deleted.is_(False)))).scalars().all()
-        for m in all_masters:
-            if m.telegram_chat_id:
-                recipients.add(m.telegram_chat_id)
-
-        env_ids = os.getenv("MASTER_CHAT_ID", "").split(",")
-        for eid in env_ids:
-            eid = eid.strip()
-            if eid.lstrip("-").isdigit():
-                recipients.add(int(eid))
-
-        db_chat_id = st_map.get("master_chat_id", "").strip()
-        if db_chat_id.lstrip("-").isdigit():
-            recipients.add(int(db_chat_id))
-
-        # Send Telegram notification to masters with 1-tap confirm/reject
-        from app.bot.bot_instance import bot
-        if bot:
-            m_notice = (
-                f"🔔 <b>Новий онлайн-запис!</b>\n\n"
-                f"👤 Клієнт: <b>{html.escape(client.first_name)}</b> ({html.escape(client.phone)})\n"
-                f"📅 Дата: <b>{date_str}</b>\n"
-                f"⏰ Час: <b>{start_time} - {end_time}</b>\n"
-                f"💅 Послуга: <b>{html.escape(srv_title)}</b>\n"
-                f"💰 Сума: <b>{int(srv_price)} ₴</b>"
-            )
-            if deposit_val > Decimal("0.00"):
-                m_notice += f"\n💳 Завдаток: <b>{int(deposit_val)} ₴</b>"
-            if client.is_blacklisted:
-                m_notice += "\n⚠️ <i>Клієнт у чорному списку (No-Show).</i>"
-
-            for chat_id in recipients:
+            # Atomic slot collision protection (consistent across Website, Telegram Bot, Android)
+            conflict_msg = await check_slot_conflict(db, m_id, srv, date_str, start_time, end_time)
+            if conflict_msg:
+                _, fresh_slots, _, _ = await compute_available_slots(db, s_id, date_str, m_id)
+                await state.set_state(BookingStates.waiting_for_time)
+                msg_text = (
+                    f"⚠️ <b>На жаль, віконце {html.escape(start_time)} на {html.escape(date_str)} щойно зайняли.</b>\n\n"
+                    f"Будь ласка, оберіть інший вільний час нижче:"
+                )
                 try:
-                    await bot.send_message(
-                        chat_id=chat_id,
-                        text=m_notice,
-                        reply_markup=get_master_notification_keyboard(apt.id),
-                        parse_mode="HTML"
-                    )
-                except Exception as ex:
-                    logger.warning("Could not notify master chat %s: %s", chat_id, ex)
+                    await callback.message.edit_text(msg_text, reply_markup=get_time_slots_keyboard(fresh_slots), parse_mode="HTML")
+                except Exception:
+                    await callback.message.answer(msg_text, reply_markup=get_time_slots_keyboard(fresh_slots), parse_mode="HTML")
+                return
+
+            # Load or create Client via shared resolver
+            client = await db.get(Client, client_id) if client_id else None
+            if not client or client.deleted:
+                client = await resolve_or_create_client(
+                    db,
+                    first_name=client_name,
+                    phone=client_phone,
+                    tg_id=tg_id if tg_id else None,
+                )
+
+            st_map = await get_studio_settings_map(db)
+
+            # Apply loyalty discount if set
+            discount_p = client.discount_percent or 0
+            if discount_p > 0:
+                srv_price = Decimal(str(round(float(srv_price) * (100 - discount_p) / 100.0, 2)))
+
+            deposit_required, deposit_val = compute_deposit_requirement(st_map, client)
+            card_details = st_map.get("card_details", "5375 4141 1234 5678 (Анастасія)")
+            jar_link = st_map.get("jar_link", "https://send.monobank.ua/jar/123456")
+            studio_name = html.escape(st_map.get("studio_name", "JuNail Studio"))
+
+            now_utc = utc_now()
+            apt = Appointment(
+                master_id=m_id,
+                client_id=client.id,
+                service_id=s_id,
+                date=date_str,
+                start_time=start_time,
+                end_time=end_time,
+                status="PENDING",
+                total_price=srv_price,
+                deposit_amount=deposit_val,
+                is_deposit_paid=False,
+                cancellation_reason="",
+                created_at=now_utc,
+                updated_at=now_utc
+            )
+            db.add(apt)
+            await db.flush()
+            db.add(AppointmentHistory(
+                appointment_id=apt.id,
+                previous_status="NONE",
+                new_status="PENDING",
+                changed_by="telegram",
+                comment="Створено через Telegram-бота",
+            ))
+            await db.commit()
+            await db.refresh(apt)
+
+            await notify_masters_new_booking(
+                db, apt, client, srv_title, st_map, source_label="Telegram-бот"
+            )
 
     await state.clear()
 
@@ -1220,7 +1080,7 @@ async def finalize_booking(callback: CallbackQuery, state: FSMContext) -> None:
         )
         await state.set_state(ReceiptUploadStates.waiting_for_photo)
     else:
-        confirmation_msg += "✅ Запис прийнято! Майстер підтвердить його найближчим часом. Чекаємо на вас у студії JuNail."
+        confirmation_msg += f"✅ Запис прийнято! Майстер підтвердить його найближчим часом. Чекаємо на вас у <b>{studio_name}</b>."
 
     try:
         await callback.message.edit_text(confirmation_msg, reply_markup=get_client_main_keyboard(), parse_mode="HTML")
@@ -1229,7 +1089,7 @@ async def finalize_booking(callback: CallbackQuery, state: FSMContext) -> None:
 
 
 # 5. Receipt Photo Upload Flow
-@client_router.message(F.photo)
+@client_router.message(StateFilter(None, ReceiptUploadStates.waiting_for_photo), F.photo)
 async def process_receipt_photo(message: Message, state: FSMContext) -> None:
     tg_id = message.from_user.id if message.from_user else 0
     async with AsyncSessionLocal() as db:

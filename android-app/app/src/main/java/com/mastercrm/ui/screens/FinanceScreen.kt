@@ -1,6 +1,7 @@
 package com.mastercrm.ui.screens
 
 import android.widget.Toast
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.*
 import androidx.compose.ui.draw.clip
@@ -15,6 +16,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -433,7 +435,7 @@ fun AnalyticsTab(
     val serviceCount = filteredIncomes.count { it.category != "tips" }
     val avgCheck = if (serviceCount > 0) {
         grossRev / serviceCount
-    } else if (report?.averageCheck != null && report.averageCheck > 0.0) {
+    } else if (dateFilterMode == DateFilterMode.THIS_MONTH && filteredIncomes.isEmpty() && report?.averageCheck != null && report.averageCheck > 0.0) {
         report.averageCheck
     } else 0.0
 
@@ -466,23 +468,25 @@ fun AnalyticsTab(
         // Net Profit Hero Card
         item {
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 3.dp),
+                border = BorderStroke(1.dp, DividerColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(20.dp)) {
                     Text(
-                        text = if (dateFilterMode == DateFilterMode.THIS_MONTH) "Чистий прибуток за місяць (Net Profit)" else "Чистий прибуток за весь час",
-                        color = Color.Gray,
+                        text = if (dateFilterMode == DateFilterMode.THIS_MONTH) "Чистий прибуток за місяць" else "Чистий прибуток за весь час",
+                        color = TextSecondary,
                         fontSize = 13.sp
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = "${netProfit.toInt()} грн",
                         fontSize = 32.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = if (netProfit >= 0) StatusCompleted else StatusCancelled
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (netProfit >= 0) StatusCompleted else StatusCancelled,
+                        style = TextStyle(fontFeatureSettings = "tnum")
                     )
                 }
             }
@@ -491,14 +495,14 @@ fun AnalyticsTab(
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricSmallCard("Виручка (Послуги)", "${grossRev.toInt()} грн", StatusConfirmed, Modifier.weight(1f))
-                MetricSmallCard("Чайові ☕️", "${tips.toInt()} грн", RosePrimary, Modifier.weight(1f))
+                MetricSmallCard("Чайові", "${tips.toInt()} грн", RosePrimary, Modifier.weight(1f))
             }
         }
 
         item {
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 MetricSmallCard("Витрати (Загальні)", "${totalExpense.toInt()} грн", StatusCancelled, Modifier.weight(1f))
-                MetricSmallCard("Маржинальність", "${margin.toInt()}%", Color(0xFF673AB7), Modifier.weight(1f))
+                MetricSmallCard("Маржинальність", "${margin.toInt()}%", TextPrimary, Modifier.weight(1f))
             }
         }
 
@@ -506,6 +510,8 @@ fun AnalyticsTab(
             Card(
                 shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, DividerColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -516,10 +522,16 @@ fun AnalyticsTab(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Column {
-                        Text("Середній чек:", fontWeight = FontWeight.SemiBold)
-                        Text("Виконано послуг: $serviceCount", fontSize = 12.sp, color = Color.Gray)
+                        Text("Середній чек", fontWeight = FontWeight.SemiBold)
+                        Text("Виконано послуг: $serviceCount", fontSize = 12.sp, color = TextSecondary)
                     }
-                    Text("${avgCheck.toInt()} грн", fontWeight = FontWeight.Bold, color = RosePrimary, fontSize = 18.sp)
+                    Text(
+                        "${avgCheck.toInt()} грн",
+                        fontWeight = FontWeight.SemiBold,
+                        color = RosePrimary,
+                        fontSize = 18.sp,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
                 }
             }
         }
@@ -592,13 +604,20 @@ fun MetricSmallCard(title: String, value: String, color: Color, modifier: Modifi
     Card(
         shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        border = BorderStroke(1.dp, DividerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, color = Color.Gray, fontSize = 12.sp)
+            Text(title, color = TextSecondary, fontSize = 12.sp)
             Spacer(modifier = Modifier.height(4.dp))
-            Text(value, fontSize = 18.sp, fontWeight = FontWeight.Bold, color = color)
+            Text(
+                value,
+                fontSize = 18.sp,
+                fontWeight = FontWeight.SemiBold,
+                color = color,
+                style = TextStyle(fontFeatureSettings = "tnum")
+            )
         }
     }
 }
@@ -608,7 +627,7 @@ fun IncomesTab(incomes: List<IncomeEntity>, onAddIncome: () -> Unit) {
     Box(modifier = Modifier.fillMaxSize()) {
         if (incomes.isEmpty()) {
             Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                Text("Записів про доходи немає", color = Color.Gray)
+                Text("Записів про доходи немає", color = TextSecondary)
             }
         } else {
             LazyColumn(
@@ -617,10 +636,11 @@ fun IncomesTab(incomes: List<IncomeEntity>, onAddIncome: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(incomes, key = { it.id }) { inc ->
-                    ElevatedCard(
+                    Card(
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, DividerColor),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -632,13 +652,19 @@ fun IncomesTab(incomes: List<IncomeEntity>, onAddIncome: () -> Unit) {
                         ) {
                             Column {
                                 Text(
-                                    text = if (inc.category == "tips") "Чайові ☕️" else "Послуга 💅",
+                                    text = if (inc.category == "tips") "Чайові" else "Послуга",
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                                Text(text = "${inc.date} • ${inc.paymentMethod}", color = Color.Gray, fontSize = 12.sp)
+                                Text(text = "${inc.date} • ${inc.paymentMethod}", color = TextSecondary, fontSize = 12.sp)
                             }
-                            Text("+${inc.amount.toInt()} ₴", fontWeight = FontWeight.Bold, color = StatusCompleted, fontSize = 17.sp)
+                            Text(
+                                "+${inc.amount.toInt()} грн",
+                                fontWeight = FontWeight.SemiBold,
+                                color = StatusCompleted,
+                                fontSize = 17.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
                         }
                     }
                 }
@@ -672,10 +698,11 @@ fun ExpensesTab(expenses: List<ExpenseEntity>, onAddExpense: () -> Unit) {
                 verticalArrangement = Arrangement.spacedBy(12.dp)
             ) {
                 items(expenses, key = { it.id }) { exp ->
-                    ElevatedCard(
+                    Card(
                         shape = RoundedCornerShape(14.dp),
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, DividerColor),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Row(
@@ -768,15 +795,16 @@ fun InventoryTab(
                     val isLowStock = prod.currentStock <= prod.minStockAlert
                     val progress = (prod.currentStock / (prod.minStockAlert * 3.0)).toFloat().coerceIn(0f, 1f)
                     val indicatorColor = when {
-                        prod.currentStock <= prod.minStockAlert -> Color(0xFFD32F2F)
-                        prod.currentStock <= prod.minStockAlert * 1.5 -> Color(0xFFFFA000)
-                        else -> Color(0xFF388E3C)
+                        prod.currentStock <= prod.minStockAlert -> StatusCancelled
+                        prod.currentStock <= prod.minStockAlert * 1.5 -> StatusPending
+                        else -> StatusCompleted
                     }
 
-                    ElevatedCard(
-                        shape = RoundedCornerShape(16.dp),
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                    Card(
+                        shape = RoundedCornerShape(14.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, DividerColor),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(16.dp)) {
@@ -788,15 +816,15 @@ fun InventoryTab(
                                 Text(
                                     text = prod.name,
                                     style = MaterialTheme.typography.titleMedium,
-                                    fontWeight = FontWeight.Bold
+                                    fontWeight = FontWeight.SemiBold
                                 )
                                 if (isLowStock) {
                                     Box(
                                         modifier = Modifier
-                                            .background(Color(0xFFD32F2F).copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                                            .background(StatusCancelled.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
                                             .padding(horizontal = 8.dp, vertical = 2.dp)
                                     ) {
-                                        Text("⚠️ Закінчується!", color = Color(0xFFD32F2F), fontWeight = FontWeight.Bold, fontSize = 11.sp)
+                                        Text("Закінчується", color = StatusCancelled, fontWeight = FontWeight.SemiBold, fontSize = 11.sp)
                                     }
                                 }
                             }
@@ -817,9 +845,10 @@ fun InventoryTab(
                             Spacer(modifier = Modifier.height(8.dp))
 
                             Text(
-                                text = "Залишок: ${prod.currentStock} ${prod.unit} (мін. ${prod.minStockAlert}) • Ціна: ${prod.purchasePrice.toInt()} ₴/${prod.unit}",
-                                color = if (isLowStock) Color(0xFFD32F2F) else Color.Gray,
-                                fontSize = 13.sp
+                                text = "Залишок: ${prod.currentStock} ${prod.unit} (мін. ${prod.minStockAlert}) • Ціна: ${prod.purchasePrice.toInt()} грн/${prod.unit}",
+                                color = if (isLowStock) StatusCancelled else TextSecondary,
+                                fontSize = 13.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum")
                             )
 
                             Spacer(modifier = Modifier.height(12.dp))
@@ -834,19 +863,19 @@ fun InventoryTab(
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("➕ Поповнити", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    Text("+ Поповнити", fontSize = 11.sp, maxLines = 1, softWrap = false)
                                 }
                                 FilledTonalButton(
                                     onClick = { onWriteoff(prod) },
                                     shape = RoundedCornerShape(10.dp),
                                     colors = ButtonDefaults.filledTonalButtonColors(
-                                        containerColor = StatusCancelled.copy(alpha = 0.15f),
+                                        containerColor = StatusCancelled.copy(alpha = 0.12f),
                                         contentColor = StatusCancelled
                                     ),
                                     contentPadding = PaddingValues(horizontal = 6.dp, vertical = 8.dp),
                                     modifier = Modifier.weight(1f)
                                 ) {
-                                    Text("➖ Списати", fontSize = 11.sp, maxLines = 1, softWrap = false)
+                                    Text("- Списати", fontSize = 11.sp, maxLines = 1, softWrap = false)
                                 }
                                 OutlinedButton(
                                     onClick = { onAudit(prod) },
@@ -1390,14 +1419,14 @@ fun ServiceConsumablesBOMDialog(
                                 val api = app.apiClient.getApiService()
                                 val resp = api.setServiceConsumables(payload)
                                 if (resp.success) {
-                                    Toast.makeText(context, "Норму витрат успішно збережено! ✅", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Норму витрат успішно збережено", Toast.LENGTH_SHORT).show()
                                 } else {
                                     app.syncRepository.queueMutation("service_consumables_set", payload)
-                                    Toast.makeText(context, "Норму витрат збережено локально! ✅", Toast.LENGTH_SHORT).show()
+                                    Toast.makeText(context, "Норму витрат збережено локально", Toast.LENGTH_SHORT).show()
                                 }
                             } catch (e: Exception) {
                                 app.syncRepository.queueMutation("service_consumables_set", payload)
-                                Toast.makeText(context, "Норму витрат збережено офлайн! ✅", Toast.LENGTH_SHORT).show()
+                                Toast.makeText(context, "Норму витрат збережено офлайн", Toast.LENGTH_SHORT).show()
                             } finally {
                                 showAddConsumableSheet = false
                             }

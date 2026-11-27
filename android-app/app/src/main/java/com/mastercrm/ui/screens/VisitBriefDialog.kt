@@ -197,7 +197,7 @@ fun VisitBriefDialog(
                             } else {
                                 photoAfterUrl = base64Str
                             }
-                            photoUploadStatus = "Фото $attachedPhotoType успішно прикріплено! ✅"
+                            photoUploadStatus = "Фото $attachedPhotoType успішно прикріплено"
                         }
                         try {
                             val api = MasterCrmApp.instance.apiClient.getApiService()
@@ -229,7 +229,7 @@ fun VisitBriefDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Діагностична картка візиту 💅", fontWeight = FontWeight.Bold) },
+        title = { Text("Діагностична картка візиту", fontWeight = FontWeight.SemiBold) },
         text = {
             Column(
                 modifier = Modifier
@@ -326,7 +326,7 @@ fun VisitBriefDialog(
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Text("📦 Витрачені матеріали:", fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                            Text("Витрачені матеріали:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                             OutlinedButton(
                                 onClick = { showAddMaterialPicker = true },
                                 shape = RoundedCornerShape(8.dp),
@@ -362,7 +362,7 @@ fun VisitBriefDialog(
                                     ) {
                                         Column(modifier = Modifier.weight(1f).padding(end = 6.dp)) {
                                             Text(item.productName.ifBlank { "Матеріал" }, fontWeight = FontWeight.SemiBold, fontSize = 12.5.sp)
-                                            val badge = if (item.isFromNorm) "📋 За нормою (${item.unit})" else "✋ Додано вручну (${item.unit})"
+                                            val badge = if (item.isFromNorm) "За нормою (${item.unit})" else "Додано вручну (${item.unit})"
                                             val stockInfo = allProducts.find { it.id == item.productId }?.let { " • Склад: ${it.currentStock} ${it.unit}" } ?: ""
                                             Text(badge + stockInfo, fontSize = 11.sp, color = Color.Gray)
                                         }

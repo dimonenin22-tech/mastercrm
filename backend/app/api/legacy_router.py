@@ -20,6 +20,18 @@ from sqlalchemy import func, select, or_, and_
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
+from app.booking_engine import (
+    booking_lock,
+    calculate_end_time,
+    check_slot_conflict,
+    compute_available_slots,
+    compute_deposit_requirement,
+    get_primary_master,
+    get_studio_settings_map,
+    notify_masters_new_booking,
+    resolve_or_create_client,
+    time_to_minutes,
+)
 from app.config import settings
 from app.database import get_db, is_sqlite
 from app.models import (
@@ -70,7 +82,7 @@ from app.schemas import (
 
 logger = logging.getLogger(__name__)
 router = APIRouter(tags=["Unified API"])
-_appointment_create_lock = asyncio.Lock()
+_appointment_create_lock = booking_lock
 
 
 async def get_current_master(
@@ -90,24 +102,6 @@ async def get_current_master(
     if not device or not device.master or device.master.deleted or not device.master.is_active:
         return None
     return device.master
-
-
-def calculate_end_time(start_str: str, duration_minutes: int) -> str:
-    try:
-        parts = start_str.split(":")
-        start_dt = datetime(2026, 1, 1, int(parts[0]), int(parts[1]))
-        end_dt = start_dt + timedelta(minutes=duration_minutes)
-        return end_dt.strftime("%H:%M")
-    except Exception:
-        return "10:00"
-
-
-def time_to_minutes(t_str: str) -> int:
-    try:
-        h, m = map(int, t_str.split(":"))
-        return h * 60 + m
-    except Exception:
-        return 0
 
 
 async def calculate_service_cost(service_id: str, db: AsyncSession) -> Decimal:
@@ -160,164 +154,296 @@ async def notify_waiting_list_clients(db: AsyncSession, target_date: str, servic
 
 async def render_public_landing_page() -> str:
     from app.database import AsyncSessionLocal
-    async with AsyncSessionLocal() as db:
-        # Settings
-        s_res = await db.execute(select(StudioSetting).where(StudioSetting.deleted.is_(False)))
-        settings_map = {s.key: s.value for s in s_res.scalars().all()}
+    from app.web_booking import render_booking_website_html
 
-        studio_name = settings_map.get("studio_name", "MasterCRM Beauty Studio")
+    async with AsyncSessionLocal() as db:
+        settings_map = await get_studio_settings_map(db)
+
+        studio_name = settings_map.get("studio_name", "JuNail Studio")
         address = settings_map.get("address", "вул. Хрещатик, 1, оф. 10, Київ")
-        phone = settings_map.get("phone", "+380 (99) 123-45-67")
+        phone = settings_map.get("phone", settings.DEFAULT_OWNER_PHONE)
         instagram = settings_map.get("instagram", "@master_crm_beauty")
         bot_username = settings_map.get("bot_username", "zachanails_bot").replace("@", "")
 
-        # Owner master
-        m_res = await db.execute(select(Master).where(Master.role == "owner", Master.deleted.is_(False)))
-        owner = m_res.scalars().first()
-        master_name = owner.name if owner else "Топ-Майстер"
-        specialization = owner.specialization if owner else "Топ-Майстер / Власниця"
+        deposit_mode = settings_map.get("deposit_mode", "NONE")
+        if settings_map.get("deposit_required", "false").lower() == "true":
+            deposit_mode = "ALL"
+        deposit_amount = settings_map.get("deposit_amount", "200")
+        card_details = settings_map.get("card_details", "")
+        jar_link = settings_map.get("jar_link", "")
 
-        # Active services
+        owner = await get_primary_master(db)
+        master_name = owner.name if owner else "Анастасія"
+        specialization = owner.specialization if owner else "Приватний майстер манікюру та педикюру"
+
+        cat_res = await db.execute(
+            select(ServiceCategory)
+            .where(ServiceCategory.deleted.is_(False), ServiceCategory.is_active.is_(True))
+            .order_by(ServiceCategory.order_index.asc())
+        )
+        categories = cat_res.scalars().all()
+        categories_data = [
+            {"id": c.id, "name": c.name}
+            for c in categories
+        ]
+
         srv_res = await db.execute(
             select(Service)
             .options(selectinload(Service.category))
             .where(Service.deleted.is_(False), Service.is_active.is_(True))
         )
         services = srv_res.scalars().all()
+        services_data = [
+            {
+                "id": s.id,
+                "category_id": s.category_id,
+                "category_name": s.category.name if s.category else "Манікюр",
+                "title": s.title,
+                "price": float(s.price),
+                "duration_minutes": s.duration_minutes,
+            }
+            for s in services
+        ]
 
-        # Approved reviews
         rev_res = await db.execute(
             select(Review)
             .options(selectinload(Review.client))
             .where(Review.is_published.is_(True), Review.moderation_status == "APPROVED", Review.deleted.is_(False))
             .order_by(Review.created_at.desc())
-            .limit(10)
+            .limit(9)
         )
         reviews = rev_res.scalars().all()
+        reviews_data = [
+            {
+                "id": r.id,
+                "client_name": r.client_name or (r.client.first_name if r.client else "Клієнтка"),
+                "service_title": r.service_title or "Манікюр",
+                "rating": r.rating,
+                "comment": r.comment or "",
+            }
+            for r in reviews
+        ]
 
-    # Build services HTML
-    services_html = ""
-    for s in services:
-        cat_icon = s.category.icon_emoji if s.category else "💅"
-        book_link = f"https://t.me/{bot_username}?start=srv_{s.id}"
-        services_html += f"""
-        <div class="service-card">
-            <div class="service-info">
-                <h3>{cat_icon} {html.escape(s.title)}</h3>
-                <span class="duration">⏱️ {s.duration_minutes} хв</span>
-            </div>
-            <div class="service-action">
-                <span class="price">{int(s.price)} грн</span>
-                <a href="{book_link}" class="btn-book" target="_blank">Записатись ⚡</a>
-            </div>
-        </div>
-        """
+    today_str = datetime.now(pytz.timezone(settings.TIMEZONE)).strftime("%Y-%m-%d")
 
-    # Build reviews HTML
-    reviews_html = ""
-    if reviews:
-        for r in reviews:
-            stars = "⭐" * r.rating
-            c_name = r.client.first_name if r.client else "Клієнт"
-            reviews_html += f"""
-            <div class="review-card">
-                <div class="review-header">
-                    <span class="client-name">{html.escape(c_name)}</span>
-                    <span class="stars">{stars}</span>
-                </div>
-                <p class="comment">{html.escape(r.comment or 'Чудовий сервіс та бездоганний манікюр!')}</p>
-            </div>
-            """
-    else:
-        reviews_html = '<div class="empty-state" style="color: #94a3b8; font-size: 13px; text-align: center; padding: 16px;">Поки немає опублікованих відгуків. Будьте першими!</div>'
+    return render_booking_website_html(
+        studio_name=studio_name,
+        address=address,
+        phone=phone,
+        instagram=instagram,
+        bot_username=bot_username,
+        master_name=master_name,
+        specialization=specialization,
+        categories_data=categories_data,
+        services_data=services_data,
+        reviews_data=reviews_data,
+        deposit_mode=deposit_mode,
+        deposit_amount=deposit_amount,
+        card_details=card_details,
+        jar_link=jar_link,
+        today_str=today_str,
+    )
 
-    bot_link = f"https://t.me/{bot_username}"
-    qr_url = f"https://api.qrserver.com/v1/create-qr-code/?size=180x180&data={bot_link}"
 
-    return f"""<!DOCTYPE html>
-<html lang="uk">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>{html.escape(studio_name)} — Онлайн-запис</title>
-    <style>
-        :root {{
-            --bg-main: #0f172a;
-            --bg-card: #1e293b;
-            --border: #334155;
-            --text-main: #f8fafc;
-            --text-muted: #94a3b8;
-            --accent: #ec4899;
-            --accent-hover: #db2777;
-        }}
-        * {{ box-sizing: border-box; margin: 0; padding: 0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }}
-        body {{ background-color: var(--bg-main); color: var(--text-main); min-height: 100vh; padding: 24px 16px; line-height: 1.5; }}
-        .container {{ max-width: 680px; margin: 0 auto; }}
-        .header {{ text-align: center; padding: 32px 0 24px; }}
-        .avatar {{ width: 88px; height: 88px; border-radius: 50%; background: linear-gradient(135deg, #ec4899, #8b5cf6); margin: 0 auto 16px; display: flex; align-items: center; justify-content: center; font-size: 38px; box-shadow: 0 10px 25px -5px rgba(236, 72, 153, 0.4); }}
-        h1 {{ font-size: 26px; font-weight: 800; margin-bottom: 6px; }}
-        .subtitle {{ color: var(--accent); font-size: 15px; font-weight: 600; margin-bottom: 12px; }}
-        .contacts {{ display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; color: var(--text-muted); font-size: 13px; margin-top: 8px; }}
-        .badge {{ background: var(--border); padding: 4px 10px; border-radius: 16px; display: inline-flex; align-items: center; gap: 4px; text-decoration: none; color: inherit; }}
-        .section-title {{ font-size: 18px; font-weight: 700; margin: 32px 0 16px; display: flex; align-items: center; gap: 8px; color: var(--text-main); border-bottom: 1px solid var(--border); padding-bottom: 8px; }}
-        .services-list {{ display: flex; flex-direction: column; gap: 12px; }}
-        .service-card {{ background: var(--bg-card); border: 1px solid var(--border); border-radius: 14px; padding: 16px; display: flex; justify-content: space-between; align-items: center; transition: transform 0.15s, border-color 0.15s; }}
-        .service-card:hover {{ transform: translateY(-2px); border-color: var(--accent); }}
-        .service-info h3 {{ font-size: 15px; font-weight: 600; margin-bottom: 4px; }}
-        .duration {{ font-size: 12px; color: var(--text-muted); }}
-        .service-action {{ display: flex; align-items: center; gap: 12px; }}
-        .price {{ font-size: 16px; font-weight: 700; color: var(--accent); }}
-        .btn-book {{ background: var(--accent); color: white; text-decoration: none; padding: 8px 14px; border-radius: 10px; font-size: 13px; font-weight: 600; transition: background 0.15s; }}
-        .btn-book:hover {{ background: var(--accent-hover); }}
-        .reviews-list {{ display: grid; gap: 12px; }}
-        .review-card {{ background: var(--bg-card); border: 1px solid var(--border); border-radius: 12px; padding: 14px; }}
-        .review-header {{ display: flex; justify-content: space-between; margin-bottom: 6px; }}
-        .client-name {{ font-weight: 600; font-size: 14px; }}
-        .stars {{ font-size: 12px; }}
-        .comment {{ font-size: 13px; color: var(--text-muted); }}
-        .qr-section {{ text-align: center; margin: 40px 0 20px; background: var(--bg-card); border: 1px solid var(--border); border-radius: 16px; padding: 24px; }}
-        .qr-img {{ border-radius: 12px; background: white; padding: 8px; margin: 12px 0; width: 140px; height: 140px; }}
-        .footer {{ text-align: center; color: var(--text-muted); font-size: 12px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--border); }}
-    </style>
-</head>
-<body>
-    <div class="container">
-        <div class="header">
-            <div class="avatar">💅</div>
-            <h1>{html.escape(studio_name)}</h1>
-            <div class="subtitle">{html.escape(master_name)} • {html.escape(specialization)}</div>
-            <div class="contacts">
-                <span class="badge">📍 {html.escape(address)}</span>
-                <span class="badge">📞 {html.escape(phone)}</span>
-                <a href="https://instagram.com/{instagram.replace('@', '')}" target="_blank" class="badge">📸 {html.escape(instagram)}</a>
-            </div>
-        </div>
+@router.get("/api/public/studio")
+async def public_studio_info(db: AsyncSession = Depends(get_db)) -> Any:
+    settings_map = await get_studio_settings_map(db)
+    master = await get_primary_master(db)
+    cat_res = await db.execute(
+        select(ServiceCategory)
+        .where(ServiceCategory.deleted.is_(False), ServiceCategory.is_active.is_(True))
+        .order_by(ServiceCategory.order_index.asc())
+    )
+    srv_res = await db.execute(
+        select(Service)
+        .options(selectinload(Service.category))
+        .where(Service.deleted.is_(False), Service.is_active.is_(True))
+    )
+    return ApiResponse.ok({
+        "studio_name": settings_map.get("studio_name", "JuNail Studio"),
+        "address": settings_map.get("address", ""),
+        "phone": settings_map.get("phone", settings.DEFAULT_OWNER_PHONE),
+        "instagram": settings_map.get("instagram", ""),
+        "bot_username": settings_map.get("bot_username", "zachanails_bot").replace("@", ""),
+        "master": {
+            "id": master.id if master else "m-01",
+            "name": master.name if master else "Анастасія",
+            "specialization": master.specialization if master else "Приватний майстер манікюру",
+        },
+        "categories": [{"id": c.id, "name": c.name} for c in cat_res.scalars().all()],
+        "services": [
+            {
+                "id": s.id,
+                "category_id": s.category_id,
+                "category_name": s.category.name if s.category else "",
+                "title": s.title,
+                "price": float(s.price),
+                "duration_minutes": s.duration_minutes,
+            }
+            for s in srv_res.scalars().all()
+        ],
+    })
 
-        <div class="section-title">📋 Прайс та швидкий запис онлайн</div>
-        <div class="services-list">
-            {services_html}
-        </div>
 
-        <div class="section-title">💬 Відгуки наших клієнтів</div>
-        <div class="reviews-list">
-            {reviews_html}
-        </div>
+@router.get("/api/public/slots")
+async def public_slots(
+    service_id: str = Query(...),
+    date: str = Query(...),
+    master_id: Optional[str] = Query(None),
+    db: AsyncSession = Depends(get_db),
+) -> Any:
+    m_id, slots, srv, _ = await compute_available_slots(db, service_id, date, master_id)
+    if not srv:
+        return ApiResponse.fail("SERVICE_NOT_FOUND", "Послугу не знайдено")
+    return ApiResponse.ok({
+        "master_id": m_id,
+        "service_id": service_id,
+        "date": date,
+        "available_slots": slots,
+    })
 
-        <div class="qr-section">
-            <h3 style="font-size: 16px; margin-bottom: 4px;">Швидкий перехід у Telegram Бот</h3>
-            <p style="font-size: 13px; color: var(--text-muted);">Відскануйте QR-код камерою смартфона для миттєвого запису</p>
-            <img src="{qr_url}" alt="Telegram Bot QR" class="qr-img">
-            <div>
-                <a href="{bot_link}" target="_blank" class="btn-book" style="display: inline-block; margin-top: 8px;">Відкрити в Telegram ✈️</a>
-            </div>
-        </div>
 
-        <div class="footer">
-            Powered by <b>MasterCRM v2.0</b> • Автоматизована екосистема краси
-        </div>
-    </div>
-</body>
-</html>"""
+@router.post("/api/public/book")
+async def public_book(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    service_id = str(body.get("service_id") or "").strip()
+    date_str = str(body.get("date") or "").strip()
+    start_time = str(body.get("start_time") or "").strip()
+    client_name = str(body.get("client_name") or "").strip()
+    client_phone = str(body.get("client_phone") or "").strip()
+    notes = str(body.get("notes") or "").strip()
+    receipt_b64 = str(body.get("receipt_base64") or "").strip()
+
+    if not service_id or not date_str or not start_time:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=ApiResponse.fail("BAD_REQUEST", "Оберіть послугу, дату та час запису").model_dump(),
+        )
+    if not client_name or len("".join(ch for ch in client_phone if ch.isdigit())) < 9:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=ApiResponse.fail("BAD_REQUEST", "Вкажіть коректне імʼя та номер телефону").model_dump(),
+        )
+
+    async with booking_lock:
+        master = await get_primary_master(db, body.get("master_id"))
+        if not master:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content=ApiResponse.fail("MASTER_NOT_FOUND", "Майстра не знайдено").model_dump(),
+            )
+
+        srv = await db.get(Service, service_id)
+        if not srv or srv.deleted or not srv.is_active:
+            return JSONResponse(
+                status_code=status.HTTP_404_NOT_FOUND,
+                content=ApiResponse.fail("SERVICE_NOT_FOUND", "Послугу не знайдено").model_dump(),
+            )
+
+        end_time = calculate_end_time(start_time, srv.duration_minutes)
+        conflict_msg = await check_slot_conflict(db, master.id, srv, date_str, start_time, end_time)
+        if conflict_msg:
+            return JSONResponse(
+                status_code=status.HTTP_409_CONFLICT,
+                content=ApiResponse.fail("RESOURCE_BUSY", conflict_msg).model_dump(),
+            )
+
+        client = await resolve_or_create_client(db, client_name, client_phone, notes=notes)
+        st_map = await get_studio_settings_map(db)
+
+        final_price = srv.price
+        discount_p = client.discount_percent or 0
+        if discount_p > 0:
+            final_price = Decimal(str(round(float(final_price) * (100 - discount_p) / 100.0, 2)))
+
+        deposit_required, deposit_val = compute_deposit_requirement(st_map, client)
+
+        now_utc = utc_now()
+        apt = Appointment(
+            master_id=master.id,
+            client_id=client.id,
+            service_id=srv.id,
+            date=date_str,
+            start_time=start_time,
+            end_time=end_time,
+            status="PENDING",
+            total_price=final_price,
+            deposit_amount=deposit_val,
+            is_deposit_paid=False,
+            receipt_photo_url=receipt_b64 if receipt_b64.startswith("data:image/") else "",
+            cancellation_reason="",
+            created_at=now_utc,
+            updated_at=now_utc,
+        )
+        db.add(apt)
+        await db.flush()
+
+        db.add(AppointmentHistory(
+            appointment_id=apt.id,
+            previous_status="NONE",
+            new_status="PENDING",
+            changed_by="web",
+            comment="Онлайн-запис через сайт",
+        ))
+        await db.commit()
+        await db.refresh(apt)
+
+        await notify_masters_new_booking(
+            db=db,
+            apt=apt,
+            client=client,
+            service_title=srv.title,
+            st_map=st_map,
+            source_label="Сайт",
+        )
+
+        return ApiResponse.ok({
+            "id": apt.id,
+            "date": apt.date,
+            "start_time": apt.start_time,
+            "end_time": apt.end_time,
+            "service_title": srv.title,
+            "total_price": float(apt.total_price),
+            "deposit_required": deposit_required and deposit_val > Decimal("0.00"),
+            "deposit_amount": float(deposit_val),
+            "status": apt.status,
+        })
+
+
+@router.post("/api/public/waitlist")
+async def public_waitlist(request: Request, db: AsyncSession = Depends(get_db)) -> Any:
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+
+    preferred_date = str(body.get("preferred_date") or body.get("date") or "").strip()
+    client_name = str(body.get("client_name") or "").strip()
+    client_phone = str(body.get("client_phone") or "").strip()
+    service_id = str(body.get("service_id") or "").strip() or None
+
+    if not preferred_date or not client_name or len("".join(ch for ch in client_phone if ch.isdigit())) < 9:
+        return JSONResponse(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            content=ApiResponse.fail("BAD_REQUEST", "Вкажіть дату, імʼя та телефон").model_dump(),
+        )
+
+    master = await get_primary_master(db)
+    client = await resolve_or_create_client(db, client_name, client_phone)
+    wl = WaitingList(
+        client_id=client.id,
+        master_id=master.id if master else None,
+        service_id=service_id,
+        preferred_date=preferred_date,
+        status="ACTIVE",
+    )
+    db.add(wl)
+    await db.commit()
+    return ApiResponse.ok({"id": wl.id, "preferred_date": preferred_date})
 
 
 @router.api_route("/exec", methods=["GET", "POST"])
@@ -408,164 +534,21 @@ async def unified_exec(
 
     # Public / accessible action: slots_get (Smart Slot Engine)
     if action == "slots_get":
-        master_id = body.get("master_id") or (current_master.id if current_master else "m-01")
+        master_id = body.get("master_id") or (current_master.id if current_master else None)
         service_id = body.get("service_id")
         date_str = body.get("date")  # YYYY-MM-DD
 
         if not service_id or not date_str:
             return ApiResponse.fail("BAD_REQUEST", "Параметри service_id та date є обов'язковими")
 
-        srv = await db.get(Service, service_id)
-        if not srv or srv.deleted:
+        resolved_master_id, available_slots, srv, _ = await compute_available_slots(
+            db, service_id, date_str, master_id
+        )
+        if not srv:
             return ApiResponse.fail("SERVICE_NOT_FOUND", "Послуга не знайдена")
 
-        duration_with_buffer = srv.duration_minutes + srv.buffer_minutes
-
-        # 1. Working Hours from Schedule & ScheduleException
-        day_start = 9 * 60   # 09:00 default
-        day_end = 19 * 60    # 19:00 default
-        slot_step = 30
-
-        exc_stmt = select(ScheduleException).where(
-            ScheduleException.master_id == master_id,
-            ScheduleException.date == date_str,
-            ScheduleException.deleted.is_(False)
-        )
-        exc_res = await db.execute(exc_stmt)
-        sched_exc = exc_res.scalar_one_or_none()
-
-        if sched_exc and sched_exc.is_day_off:
-            return ApiResponse.ok({
-                "master_id": master_id,
-                "service_id": service_id,
-                "date": date_str,
-                "available_slots": [],
-            })
-
-        if sched_exc and sched_exc.start_time and sched_exc.end_time:
-            day_start = time_to_minutes(sched_exc.start_time)
-            day_end = time_to_minutes(sched_exc.end_time)
-        else:
-            try:
-                date_obj = datetime.strptime(date_str, "%Y-%m-%d")
-                weekday = date_obj.weekday()
-                sched_stmt = select(Schedule).where(
-                    Schedule.master_id == master_id,
-                    Schedule.day_of_week == weekday,
-                    Schedule.deleted.is_(False)
-                )
-                sched_res = await db.execute(sched_stmt)
-                sched = sched_res.scalar_one_or_none()
-                if sched:
-                    if not sched.is_working_day:
-                        return ApiResponse.ok({
-                            "master_id": master_id,
-                            "service_id": service_id,
-                            "date": date_str,
-                            "available_slots": [],
-                        })
-                    day_start = time_to_minutes(sched.start_time)
-                    day_end = time_to_minutes(sched.end_time)
-                    slot_step = sched.slot_step_minutes or 30
-            except Exception:
-                pass
-
-        # 2. Query existing appointments for this master and date
-        stmt = (
-            select(Appointment)
-            .where(
-                Appointment.master_id == master_id,
-                Appointment.date == date_str,
-                Appointment.deleted.is_(False),
-                Appointment.status.notin_(["CANCELLED_BY_CLIENT", "CANCELLED_BY_MASTER"])
-            )
-        )
-        res = await db.execute(stmt)
-        existing = res.scalars().all()
-
-        occupied_intervals = []
-        for apt in existing:
-            if apt.start_time == "За домовленістю":
-                continue
-            s_min = time_to_minutes(apt.start_time)
-            e_min = time_to_minutes(apt.end_time)
-            occupied_intervals.append((s_min, e_min))
-
-        # 3. SharedResource checks in STUDIO mode
-        app_mode_res = await db.execute(select(StudioSetting).where(StudioSetting.key == "app_mode"))
-        app_mode_setting = app_mode_res.scalar_one_or_none()
-        is_studio_mode = app_mode_setting and app_mode_setting.value == "STUDIO"
-
-        shared_resource_max = 999
-        shared_service_ids = []
-        if is_studio_mode:
-            sr_stmt = (
-                select(ServiceResource)
-                .options(selectinload(ServiceResource.resource))
-                .where(ServiceResource.service_id == service_id, ServiceResource.deleted.is_(False))
-            )
-            sr = (await db.execute(sr_stmt)).scalar_one_or_none()
-            if sr and sr.resource and not sr.resource.deleted:
-                shared_resource_max = sr.resource.quantity
-                all_sr_stmt = select(ServiceResource.service_id).where(
-                    ServiceResource.resource_id == sr.resource_id,
-                    ServiceResource.deleted.is_(False)
-                )
-                shared_service_ids = list((await db.execute(all_sr_stmt)).scalars().all())
-
-        resource_occupied_intervals = []
-        if shared_service_ids and shared_resource_max < 999:
-            all_m_stmt = select(Appointment).where(
-                Appointment.service_id.in_(shared_service_ids),
-                Appointment.date == date_str,
-                Appointment.deleted.is_(False),
-                Appointment.status.notin_(["CANCELLED_BY_CLIENT", "CANCELLED_BY_MASTER"]),
-                Appointment.start_time != "За домовленістю"
-            )
-            for a in (await db.execute(all_m_stmt)).scalars().all():
-                resource_occupied_intervals.append((time_to_minutes(a.start_time), time_to_minutes(a.end_time)))
-
-        # 4. Generate candidate slots
-        available_slots = []
-        current_min = day_start
-        kyiv_tz = pytz.timezone(settings.TIMEZONE)
-        now_kyiv = datetime.now(kyiv_tz)
-        is_today = (date_str == now_kyiv.strftime("%Y-%m-%d"))
-        now_minutes = now_kyiv.hour * 60 + now_kyiv.minute
-
-        while current_min + srv.duration_minutes <= day_end:
-            if is_today and current_min <= now_minutes + 5:
-                current_min += slot_step
-                continue
-
-            slot_start = current_min
-            slot_end = current_min + duration_with_buffer
-            
-            # Check master overlap: (slot_start < apt_end) and (slot_end > apt_start)
-            conflict = False
-            for apt_start, apt_end in occupied_intervals:
-                if slot_start < apt_end and slot_end > apt_start:
-                    conflict = True
-                    break
-
-            # Check shared resource capacity
-            if not conflict and shared_service_ids and shared_resource_max < 999:
-                concurrent_count = 0
-                for r_start, r_end in resource_occupied_intervals:
-                    if slot_start < r_end and slot_end > r_start:
-                        concurrent_count += 1
-                if concurrent_count >= shared_resource_max:
-                    conflict = True
-
-            if not conflict:
-                h = current_min // 60
-                m = current_min % 60
-                available_slots.append(f"{h:02d}:{m:02d}")
-
-            current_min += slot_step
-
         return ApiResponse.ok({
-            "master_id": master_id,
+            "master_id": resolved_master_id,
             "service_id": service_id,
             "date": date_str,
             "available_slots": available_slots,
@@ -754,81 +737,27 @@ async def unified_exec(
 
             end_time = body.get("end_time") or calculate_end_time(start_time, srv.duration_minutes)
 
+            apt_custom_id = body.get("id")
+
             # Check collision if start_time != "За домовленістю"
-            if start_time != "За домовленістю":
-                slot_s = time_to_minutes(start_time)
-                slot_e = time_to_minutes(end_time) + srv.buffer_minutes
-
-                stmt_conflict = select(Appointment).where(
-                    Appointment.master_id == m_id,
-                    Appointment.date == date_str,
-                    Appointment.deleted.is_(False),
-                    Appointment.status.notin_(["CANCELLED_BY_CLIENT", "CANCELLED_BY_MASTER"]),
-                    Appointment.start_time != "За домовленістю"
+            conflict_msg = await check_slot_conflict(
+                db, m_id, srv, date_str, start_time, end_time, exclude_apt_id=apt_custom_id
+            )
+            if conflict_msg:
+                return JSONResponse(
+                    status_code=status.HTTP_409_CONFLICT,
+                    content=ApiResponse.fail("RESOURCE_BUSY", conflict_msg).model_dump(),
                 )
-                c_res = await db.execute(stmt_conflict)
-                existing_apts = c_res.scalars().all()
-                for ex in existing_apts:
-                    ex_s = time_to_minutes(ex.start_time)
-                    ex_e = time_to_minutes(ex.end_time)
-                    if slot_s < ex_e and slot_e > ex_s:
-                        return ApiResponse.fail("RESOURCE_BUSY", "Вибраний час уже зайнятий іншим клієнтом")
-
-                # Check shared resource capacity in STUDIO mode
-                app_mode_res = await db.execute(select(StudioSetting).where(StudioSetting.key == "app_mode"))
-                app_mode_setting = app_mode_res.scalar_one_or_none()
-                if app_mode_setting and app_mode_setting.value == "STUDIO":
-                    sr_stmt = (
-                        select(ServiceResource)
-                        .options(selectinload(ServiceResource.resource))
-                        .where(ServiceResource.service_id == s_id, ServiceResource.deleted.is_(False))
-                    )
-                    sr = (await db.execute(sr_stmt)).scalar_one_or_none()
-                    if sr and sr.resource and not sr.resource.deleted:
-                        shared_resource_max = sr.resource.quantity
-                        all_sr_stmt = select(ServiceResource.service_id).where(
-                            ServiceResource.resource_id == sr.resource_id,
-                            ServiceResource.deleted.is_(False)
-                        )
-                        shared_service_ids = list((await db.execute(all_sr_stmt)).scalars().all())
-                        if shared_service_ids:
-                            all_m_stmt = select(Appointment).where(
-                                Appointment.service_id.in_(shared_service_ids),
-                                Appointment.date == date_str,
-                                Appointment.deleted.is_(False),
-                                Appointment.status.notin_(["CANCELLED_BY_CLIENT", "CANCELLED_BY_MASTER"]),
-                                Appointment.start_time != "За домовленістю"
-                            )
-                            concurrent_count = 0
-                            for a in (await db.execute(all_m_stmt)).scalars().all():
-                                a_s = time_to_minutes(a.start_time)
-                                a_e = time_to_minutes(a.end_time)
-                                if slot_s < a_e and slot_e > a_s:
-                                    concurrent_count += 1
-                            if concurrent_count >= shared_resource_max:
-                                return JSONResponse(
-                                    status_code=status.HTTP_409_CONFLICT,
-                                    content=ApiResponse.fail("RESOURCE_BUSY", f"Спільне обладнання «{sr.resource.name}» повністю зайняте на цей час").model_dump()
-                                )
 
             # Client resolution
             if not c_id:
-                c_phone = body.get("client_phone", "+380000000000")
-                c_name = body.get("client_name", "Клієнт")
-                client_stmt = select(Client).where(Client.phone == c_phone, Client.deleted.is_(False))
-                client_res = await db.execute(client_stmt)
-                client = client_res.scalar_one_or_none()
-                if not client:
-                    client = Client(
-                        first_name=c_name,
-                        phone=c_phone,
-                        notes=body.get("notes", "")
-                    )
-                    db.add(client)
-                    await db.flush()
+                client = await resolve_or_create_client(
+                    db,
+                    first_name=body.get("client_name", "Клієнт"),
+                    phone=body.get("client_phone", "+380000000000"),
+                    notes=body.get("notes", ""),
+                )
                 c_id = client.id
-
-            apt_custom_id = body.get("id")
             if apt_custom_id:
                 existing_apt = await db.get(Appointment, apt_custom_id)
                 if existing_apt:
@@ -1047,7 +976,7 @@ async def unified_exec(
 
         await db.commit()
         await db.refresh(apt)
-        return ApiResponse.ok(AppointmentDto.model_validate(apt).model_dump())
+        return ApiResponse.ok(AppointmentDto.model_validate(apt).model_dump(mode="json"))
 
     # 7. Action: visit_brief_save
     if action == "visit_brief_save":

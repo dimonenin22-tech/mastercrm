@@ -363,8 +363,8 @@ async def process_master_pay_action(callback: CallbackQuery) -> None:
 # 6. /admin and /settings - Studio Control Panel
 @master_router.message(Command("admin"))
 @master_router.message(Command("settings"))
-async def cmd_admin_panel(message: Message) -> None:
-    chat_id = message.from_user.id if message.from_user else 0
+async def cmd_admin_panel(message: Message, user_id: Optional[int] = None) -> None:
+    chat_id = user_id if user_id is not None else (message.from_user.id if message.from_user else 0)
 
     async with AsyncSessionLocal() as db:
         m_stmt = select(Master).where(Master.telegram_chat_id == chat_id, Master.deleted.is_(False))
@@ -384,7 +384,7 @@ async def cmd_admin_panel(message: Message) -> None:
         addr = st.get("address", "Не вказано")
 
         info = (
-            f"⚙️ <b>Панель керування MasterCRM v2.0:</b>\n\n"
+            f"⚙️ <b>Панель керування JuNailCRM:</b>\n\n"
             f"▫️ <b>Режим:</b> {mode}\n"
             f"▫️ <b>Завдаток обов'язковий:</b> {dep_req}\n"
             f"▫️ <b>Сума завдатку:</b> {dep_amt} грн\n"
@@ -409,7 +409,7 @@ async def toggle_app_mode(callback: CallbackQuery) -> None:
             setting.mark_updated()
         await db.commit()
     await callback.answer(f"Режим змінено на {setting.value}!", show_alert=True)
-    await cmd_admin_panel(callback.message)
+    await cmd_admin_panel(callback.message, user_id=callback.from_user.id if callback.from_user else 0)
 
 
 @master_router.callback_query(F.data == "adm:toggle_deposit")
@@ -425,7 +425,7 @@ async def toggle_deposit(callback: CallbackQuery) -> None:
             setting.mark_updated()
         await db.commit()
     await callback.answer(f"Вимогу завдатку встановлено в {setting.value}!", show_alert=True)
-    await cmd_admin_panel(callback.message)
+    await cmd_admin_panel(callback.message, user_id=callback.from_user.id if callback.from_user else 0)
 
 
 @master_router.callback_query(F.data.startswith("adm:set_"))

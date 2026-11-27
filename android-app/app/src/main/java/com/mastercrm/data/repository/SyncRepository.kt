@@ -69,7 +69,18 @@ class SyncRepository(
                     if (code in 400..499) {
                         db.outboxDao().delete(mutation)
                     }
-                    _syncEvents.emit("Помилка сервера ($code): спробуйте знову")
+                    val parsedMsg = try {
+                        if (!errBody.isNullOrBlank()) {
+                            val mapType = object : TypeToken<Map<String, Any?>>() {}.type
+                            val root: Map<String, Any?>? = gson.fromJson(errBody, mapType)
+                            val errObj = root?.get("error") as? Map<*, *>
+                            errObj?.get("message")?.toString()
+                        } else null
+                    } catch (_: Exception) { null }
+                    _syncEvents.emit(
+                        if (!parsedMsg.isNullOrBlank()) "Конфлікт: $parsedMsg"
+                        else "Помилка сервера ($code): спробуйте знову"
+                    )
                 } else {
                     _syncEvents.emit("Мережа недоступна, зміни збережено офлайн")
                 }

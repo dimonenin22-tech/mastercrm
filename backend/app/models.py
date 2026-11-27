@@ -192,8 +192,8 @@ class WaitingList(Base, BaseMixin):
     __tablename__ = "waiting_lists"
 
     client_id: Mapped[str] = mapped_column(String(64), ForeignKey("clients.id"), nullable=False)
-    master_id: Mapped[str] = mapped_column(String(64), ForeignKey("masters.id"), nullable=False)
-    service_id: Mapped[str] = mapped_column(String(64), ForeignKey("services.id"), nullable=False)
+    master_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
+    service_id: Mapped[Optional[str]] = mapped_column(String(64), nullable=True)
     preferred_date: Mapped[str] = mapped_column(String(10), nullable=False)  # YYYY-MM-DD
     status: Mapped[str] = mapped_column(String(32), default="ACTIVE", nullable=False)  # ACTIVE, NOTIFIED, BOOKED, CANCELLED
 

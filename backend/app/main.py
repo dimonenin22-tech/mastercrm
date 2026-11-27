@@ -70,6 +70,10 @@ async def init_and_seed_db() -> None:
             "ALTER TABLE photos DROP CONSTRAINT IF EXISTS photos_client_id_fkey",
             "ALTER TABLE visit_briefs ADD COLUMN consumed_materials_json TEXT DEFAULT '[]'",
             "ALTER TABLE stock_movements DROP CONSTRAINT IF EXISTS stock_movements_appointment_id_fkey",
+            "ALTER TABLE waiting_lists DROP CONSTRAINT IF EXISTS waiting_lists_service_id_fkey",
+            "ALTER TABLE waiting_lists DROP CONSTRAINT IF EXISTS waiting_lists_master_id_fkey",
+            "ALTER TABLE waiting_lists ALTER COLUMN service_id DROP NOT NULL",
+            "ALTER TABLE waiting_lists ALTER COLUMN master_id DROP NOT NULL",
         ]:
             try:
                 await conn.execute(text(col_sql))
@@ -79,7 +83,9 @@ async def init_and_seed_db() -> None:
     async with AsyncSessionLocal() as db:
         # 1. Seed StudioSettings
         default_settings = {
+            "studio_name": ("JuNail Studio", "Назва студії / кабінету майстра"),
             "app_mode": ("SOLO", "Режим роботи: SOLO або STUDIO"),
+            "notify_master_telegram": ("true", "Сповіщення майстру в Telegram про нові записи"),
             "deposit_required": ("false", "Чи потрібен обов'язковий завдаток: true/false"),
             "deposit_mode": ("NONE", "Режим передоплати: NONE, FIRST_TIME, ALL"),
             "deposit_amount": ("200", "Сума завдатку в грн"),

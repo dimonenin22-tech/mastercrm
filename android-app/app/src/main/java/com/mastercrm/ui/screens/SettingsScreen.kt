@@ -2,6 +2,7 @@ package com.mastercrm.ui.screens
 
 import android.content.Context
 import android.content.Intent
+import android.net.Uri
 import android.widget.Toast
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -18,7 +19,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -32,8 +35,11 @@ import com.mastercrm.data.remote.dto.ScheduleDto
 import com.mastercrm.data.remote.dto.ScheduleExceptionDto
 import com.mastercrm.ui.theme.DividerColor
 import com.mastercrm.ui.theme.RosePrimary
+import com.mastercrm.ui.theme.RoseTint
 import com.mastercrm.ui.theme.StatusCancelled
 import com.mastercrm.ui.theme.StatusCompleted
+import com.mastercrm.ui.theme.StatusPending
+import com.mastercrm.ui.theme.TextSecondary
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import java.util.UUID
@@ -48,7 +54,7 @@ fun SettingsScreen(
     val isOwner = app.authRepository.getRole() == "owner"
 
     var selectedSettingsTab by remember { mutableStateOf(0) }
-    val tabTitles = listOf("Студія", "Майстри", "Графік роботи", "Шаблони SMS/Bot")
+    val tabTitles = listOf("Кабінет", "Профіль і прайс", "Графік роботи", "Шаблони Bot")
 
     val masters by app.database.masterDao().getAllMastersFlow().collectAsState(initial = emptyList())
     val services by app.database.serviceDao().getAllServicesFlow().collectAsState(initial = emptyList())
@@ -61,7 +67,7 @@ fun SettingsScreen(
     Scaffold(
         topBar = {
             TopAppBar(
-                title = { Text("Налаштування студії", fontWeight = FontWeight.Bold) },
+                title = { Text("Кабінет і налаштування", fontWeight = FontWeight.SemiBold) },
                 colors = TopAppBarDefaults.topAppBarColors(containerColor = MaterialTheme.colorScheme.background)
             )
         }
@@ -288,6 +294,9 @@ fun StudioSettingsTab(
     val scope = rememberCoroutineScope()
     val context = LocalContext.current
 
+    val clipboardManager = LocalClipboardManager.current
+    val bookingSiteUrl = remember { app.authRepository.getServerBaseUrl().trimEnd('/') }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -297,9 +306,10 @@ fun StudioSettingsTab(
         // Profile & Current Role
         item {
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(1.dp, DividerColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Row(
@@ -312,14 +322,14 @@ fun StudioSettingsTab(
                     Column {
                         Text(
                             text = app.authRepository.getMasterName() ?: "Майстер",
-                            fontWeight = FontWeight.Bold,
+                            fontWeight = FontWeight.SemiBold,
                             fontSize = 17.sp
                         )
                         Text(
-                            text = if (isOwner) "Роль: Власниця (Повний доступ)" else "Роль: Майстер",
+                            text = if (isOwner) "Приватний майстер (Повний доступ)" else "Роль: Майстер",
                             color = MaterialTheme.colorScheme.primary,
                             fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold
+                            fontWeight = FontWeight.Medium
                         )
                     }
 
@@ -343,12 +353,114 @@ fun StudioSettingsTab(
             }
         }
 
-        // Telegram Bot & Push Notifications Settings Card
+        // Public Online Booking Website Card
         item {
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(1.dp, DividerColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Default.Language, contentDescription = null, tint = RosePrimary, modifier = Modifier.size(20.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Text("Сайт онлайн-запису клієнтів", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+                    }
+                    Text(
+                        "Синхронізований з Telegram-ботом і додатком: спільні вільні віконця, послуги, прайс та відгуки.",
+                        color = TextSecondary,
+                        fontSize = 12.sp
+                    )
+                    Surface(
+                        color = RoseTint,
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = bookingSiteUrl,
+                            color = RosePrimary,
+                            fontSize = 12.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Button(
+                            onClick = {
+                                try {
+                                    context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(bookingSiteUrl)))
+                                } catch (_: Exception) {
+                                    Toast.makeText(context, "Не вдалося відкрити браузер", Toast.LENGTH_SHORT).show()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = RosePrimary),
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.OpenInNew, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Відкрити", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                clipboardManager.setText(AnnotatedString(bookingSiteUrl))
+                                Toast.makeText(context, "Посилання скопійовано", Toast.LENGTH_SHORT).show()
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Копіювати", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                val shareIntent = Intent(Intent.ACTION_SEND).apply {
+                                    type = "text/plain"
+                                    putExtra(Intent.EXTRA_TEXT, "Онлайн-запис на манікюр: $bookingSiteUrl")
+                                }
+                                context.startActivity(Intent.createChooser(shareIntent, "Поділитися сайтом запису"))
+                            },
+                            shape = RoundedCornerShape(10.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Icon(Icons.Default.Share, contentDescription = null, modifier = Modifier.size(15.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Надіслати", fontSize = 12.sp, maxLines = 1, softWrap = false)
+                        }
+                    }
+                }
+            }
+        }
+
+        // Telegram Bot & Push Notifications Settings Card
+        item {
+            var notifyTg by remember { mutableStateOf(true) }
+            LaunchedEffect(Unit) {
+                try {
+                    val resp = app.apiClient.getApiService().executeAction("settings_get", emptyMap<String, Any>())
+                    if (resp.success && resp.data is Map<*, *>) {
+                        val raw = (resp.data as Map<*, *>)["notify_master_telegram"]?.toString()?.lowercase()
+                        if (raw == "false" || raw == "true") {
+                            notifyTg = raw == "true"
+                        }
+                    }
+                } catch (_: Exception) {}
+            }
+
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, DividerColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp)) {
@@ -358,15 +470,14 @@ fun StudioSettingsTab(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Сповіщення в Telegram майстру", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Сповіщення в Telegram майстру", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                "Надсилати картку нового онлайн-запису з кнопками 1-tap підтвердження/відхилення у Telegram",
-                                color = Color.Gray,
+                                "Надсилати картку нового запису з сайту чи бота з кнопками швидкого підтвердження",
+                                color = TextSecondary,
                                 fontSize = 12.sp
                             )
                         }
-                        var notifyTg by remember { mutableStateOf(true) }
                         Switch(
                             checked = notifyTg,
                             onCheckedChange = { isChecked ->
@@ -386,13 +497,13 @@ fun StudioSettingsTab(
                     }
                     Spacer(modifier = Modifier.height(8.dp))
                     Text(
-                        "💡 Для отримання сповіщень у Telegram майстер повинен хоча б один раз надіслати боту команду /login або /start.",
+                        "Для отримання сповіщень у Telegram надішліть боту команду /login або /start.",
                         color = MaterialTheme.colorScheme.primary,
                         fontSize = 11.5.sp
                     )
 
                     Spacer(modifier = Modifier.height(12.dp))
-                    Divider(color = Color.LightGray.copy(alpha = 0.4f))
+                    HorizontalDivider(color = DividerColor)
                     Spacer(modifier = Modifier.height(10.dp))
 
                     val pm = remember { context.getSystemService(Context.POWER_SERVICE) as? android.os.PowerManager }
@@ -409,19 +520,19 @@ fun StudioSettingsTab(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Фонова синхронізація 24/7 та сповіщення", fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                            Text("Фонова синхронізація та сповіщення", fontWeight = FontWeight.SemiBold, fontSize = 14.sp)
                             Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                if (isIgnoringBattery) "✅ Фоновий режим без обмежень активовано"
+                                if (isIgnoringBattery) "Фоновий режим без обмежень активовано"
                                 else "Вимкніть економію батареї, щоб пуші приходили миттєво при закритому додатку",
-                                color = if (isIgnoringBattery) Color(0xFF2E7D32) else Color.Gray,
+                                color = if (isIgnoringBattery) StatusCompleted else TextSecondary,
                                 fontSize = 12.sp
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                if (areNotificationsEnabled) "✅ Дозвіл на показ сповіщень активний"
-                                else "⚠️ Сповіщення вимкнено в системі! Увімкніть, щоб чути звук нових записів",
-                                color = if (areNotificationsEnabled) Color(0xFF2E7D32) else Color(0xFFD32F2F),
+                                if (areNotificationsEnabled) "Дозвіл на показ сповіщень активний"
+                                else "Сповіщення вимкнено в системі. Увімкніть, щоб чути нові записи",
+                                color = if (areNotificationsEnabled) StatusCompleted else StatusCancelled,
                                 fontSize = 12.sp
                             )
                         }
@@ -446,7 +557,7 @@ fun StudioSettingsTab(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("🔋 Дозволити роботу у фоні (Вимкнути економію батареї)", fontSize = 12.sp)
+                            Text("Дозволити роботу у фоні (Вимкнути економію батареї)", fontSize = 12.sp)
                         }
                     }
 
@@ -469,7 +580,7 @@ fun StudioSettingsTab(
                             modifier = Modifier.fillMaxWidth(),
                             shape = RoundedCornerShape(10.dp)
                         ) {
-                            Text("🔔 Увімкнути сповіщення в системі", fontSize = 12.sp)
+                            Text("Увімкнути сповіщення в системі", fontSize = 12.sp)
                         }
                     }
 
@@ -481,7 +592,7 @@ fun StudioSettingsTab(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(10.dp)
                     ) {
-                        Text("🔊 Надіслати тестове сповіщення зі звуком", fontSize = 12.sp)
+                        Text("Надіслати тестове сповіщення зі звуком", fontSize = 12.sp)
                     }
                 }
             }
@@ -510,28 +621,29 @@ fun StudioSettingsTab(
             }
 
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(1.dp, DividerColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.Storefront, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("🏢 Профіль та контакти студії", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Профіль та контакти майстра", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     }
 
                     Text(
-                        "Ці дані відображаються клієнтам у Telegram-боті (розділ «Про студію»), у нагадуваннях та на сторінці онлайн-запису.",
-                        color = Color.Gray,
+                        "Ці дані відображаються клієнтам у Telegram-боті, нагадуваннях та на сайті онлайн-запису.",
+                        color = TextSecondary,
                         fontSize = 12.sp
                     )
 
                     OutlinedTextField(
                         value = studioName,
                         onValueChange = { studioName = it },
-                        label = { Text("Назва студії") },
+                        label = { Text("Назва кабінету / бренду") },
                         placeholder = { Text("JuNail Studio") },
                         singleLine = true,
                         enabled = isOwner,
@@ -541,7 +653,7 @@ fun StudioSettingsTab(
                     OutlinedTextField(
                         value = address,
                         onValueChange = { address = it },
-                        label = { Text("Адреса студії") },
+                        label = { Text("Адреса кабінету") },
                         placeholder = { Text("вул. Хрещатик, 1, оф. 10, Київ") },
                         singleLine = true,
                         enabled = isOwner,
@@ -562,7 +674,7 @@ fun StudioSettingsTab(
                         value = instagram,
                         onValueChange = { instagram = it },
                         label = { Text("Instagram акаунт") },
-                        placeholder = { Text("@master_crm_beauty") },
+                        placeholder = { Text("@junail_studio") },
                         singleLine = true,
                         enabled = isOwner,
                         modifier = Modifier.fillMaxWidth()
@@ -585,7 +697,7 @@ fun StudioSettingsTab(
                                         val api = app.apiClient.getApiService()
                                         val resp = api.executeAction("settings_update", payload)
                                         if (resp.success) {
-                                            Toast.makeText(context, "💾 Контакти студії збережено!", Toast.LENGTH_SHORT).show()
+                                            Toast.makeText(context, "Контакти збережено", Toast.LENGTH_SHORT).show()
                                         } else {
                                             app.syncRepository.queueMutation("settings_update", payload)
                                             Toast.makeText(context, "Збережено офлайн для синхронізації", Toast.LENGTH_SHORT).show()
@@ -602,10 +714,10 @@ fun StudioSettingsTab(
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Text(if (isSavingContacts) "Збереження..." else "💾 Зберегти контакти студії", fontWeight = FontWeight.Bold)
+                            Text(if (isSavingContacts) "Збереження..." else "Зберегти контакти", fontWeight = FontWeight.SemiBold)
                         }
                     } else {
-                        Text("💡 Лише власниця студії може змінювати контактні дані.", color = Color.Gray, fontSize = 11.sp)
+                        Text("Лише власниця може змінювати контактні дані.", color = TextSecondary, fontSize = 11.sp)
                     }
                 }
             }
@@ -636,16 +748,17 @@ fun StudioSettingsTab(
             }
 
             Card(
-                shape = RoundedCornerShape(16.dp),
+                shape = RoundedCornerShape(14.dp),
                 colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+                border = BorderStroke(1.dp, DividerColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Default.CreditCard, contentDescription = null, tint = MaterialTheme.colorScheme.primary, modifier = Modifier.size(20.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text("💳 Налаштування передоплати (Завдатку)", fontWeight = FontWeight.Bold, fontSize = 16.sp)
+                        Text("Налаштування передоплати (Завдатку)", fontWeight = FontWeight.SemiBold, fontSize = 16.sp)
                     }
 
                     Text("Кому відправляти запит на передоплату:", fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
@@ -717,7 +830,7 @@ fun StudioSettingsTab(
                                         )
                                     )
                                     if (resp.success) {
-                                        Toast.makeText(context, "💾 Налаштування оплати збережено!", Toast.LENGTH_SHORT).show()
+                                        Toast.makeText(context, "Налаштування оплати збережено", Toast.LENGTH_SHORT).show()
                                     } else {
                                         Toast.makeText(context, "Помилка збереження", Toast.LENGTH_SHORT).show()
                                     }
@@ -732,7 +845,7 @@ fun StudioSettingsTab(
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(if (isSavingDeposit) "Збереження..." else "💾 Зберегти налаштування оплати", fontWeight = FontWeight.Bold)
+                        Text(if (isSavingDeposit) "Збереження..." else "Зберегти налаштування оплати", fontWeight = FontWeight.SemiBold)
                     }
                 }
             }
@@ -757,10 +870,11 @@ fun StudioSettingsTab(
 
             items(masters, key = { it.id }) { master ->
                 val initials = master.name.take(2).uppercase()
-                ElevatedCard(
+                Card(
                     shape = RoundedCornerShape(14.dp),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, DividerColor),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Row(
@@ -859,10 +973,11 @@ fun StudioSettingsTab(
         items(services, key = { it.id }) { service ->
             var showEditPriceDialog by remember { mutableStateOf(false) }
 
-            ElevatedCard(
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+            Card(
+                shape = RoundedCornerShape(14.dp),
+                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                border = BorderStroke(1.dp, DividerColor),
+                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -1624,10 +1739,11 @@ fun MastersManagementTab(
         } else {
             items(masters, key = { it.id }) { master ->
                 val initials = master.name.take(2).uppercase()
-                ElevatedCard(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, DividerColor),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1646,21 +1762,21 @@ fun MastersManagementTab(
                                 Box(
                                     modifier = Modifier
                                         .size(44.dp)
-                                        .background(MaterialTheme.colorScheme.primary.copy(alpha = 0.15f), RoundedCornerShape(22.dp)),
+                                        .background(RoseTint, RoundedCornerShape(22.dp)),
                                     contentAlignment = Alignment.Center
                                 ) {
-                                    Text(initials, fontWeight = FontWeight.Bold, color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
+                                    Text(initials, fontWeight = FontWeight.SemiBold, color = MaterialTheme.colorScheme.primary, fontSize = 15.sp)
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column {
                                     Text(
                                         text = master.name,
                                         style = MaterialTheme.typography.titleMedium,
-                                        fontWeight = FontWeight.Bold
+                                        fontWeight = FontWeight.SemiBold
                                     )
                                     Text(
-                                        text = "${master.phone} • ${master.specialization ?: "Nail Master"}",
-                                        color = Color.Gray,
+                                        text = "${master.phone} • ${master.specialization ?: "Приватний майстер"}",
+                                        color = TextSecondary,
                                         fontSize = 12.sp
                                     )
                                 }
@@ -1668,14 +1784,14 @@ fun MastersManagementTab(
 
                             // Role badge
                             Surface(
-                                color = if (master.role == "owner") MaterialTheme.colorScheme.primary.copy(alpha = 0.15f) else MaterialTheme.colorScheme.surfaceVariant,
+                                color = if (master.role == "owner") RoseTint else MaterialTheme.colorScheme.surfaceVariant,
                                 shape = RoundedCornerShape(8.dp)
                             ) {
                                 Text(
-                                    text = if (master.role == "owner") "👑 Власник" else "👩‍🎨 Майстер",
+                                    text = if (master.role == "owner") "Власниця" else "Майстер",
                                     color = if (master.role == "owner") MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                                     fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    fontWeight = FontWeight.SemiBold,
                                     modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
                                 )
                             }
@@ -1684,7 +1800,7 @@ fun MastersManagementTab(
                         // Telegram Status Badge
                         if (master.telegramChatId != null) {
                             Surface(
-                                color = Color(0xFFE8F5E9),
+                                color = StatusCompleted.copy(alpha = 0.12f),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1693,8 +1809,8 @@ fun MastersManagementTab(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "✅ Telegram ID: ${master.telegramChatId}",
-                                        color = Color(0xFF2E7D32),
+                                        text = "Telegram ID: ${master.telegramChatId}",
+                                        color = StatusCompleted,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold
                                     )
@@ -1702,7 +1818,7 @@ fun MastersManagementTab(
                             }
                         } else {
                             Surface(
-                                color = Color(0xFFFFF3E0),
+                                color = StatusPending.copy(alpha = 0.12f),
                                 shape = RoundedCornerShape(8.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1711,8 +1827,8 @@ fun MastersManagementTab(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = "⚠️ Telegram не прив'язано (немає сповіщень)",
-                                        color = Color(0xFFE65100),
+                                        text = "Telegram не прив'язано (немає сповіщень)",
+                                        color = StatusPending,
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Medium
                                     )
@@ -1745,8 +1861,8 @@ fun MastersManagementTab(
                                             type = "text/plain"
                                             putExtra(
                                                 Intent.EXTRA_TEXT,
-                                                "Привіт, ${master.name}! 👋\n" +
-                                                "Приєднайся до нашої студії в Telegram для автоматичного отримання сповіщень про нові записи та входу в додаток MasterCrm:\n" +
+                                                "Привіт, ${master.name}!\n" +
+                                                "Підключайся до бота в Telegram для сповіщень про нові записи та входу в JuNailCRM:\n" +
                                                 inviteUrl
                                             )
                                         }
@@ -1837,7 +1953,7 @@ fun AddEditMasterDialog(
                     label = { Text("Telegram ID (числа)") },
                     placeholder = { Text("напр. 683419385") },
                     supportingText = {
-                        Text("💡 Майстер може дізнатись свій ID у боті командою /myid або прив'язатись через посилання", fontSize = 11.sp)
+                        Text("Майстер може дізнатись свій ID у боті командою /myid або прив'язатись через посилання", fontSize = 11.sp)
                     },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()

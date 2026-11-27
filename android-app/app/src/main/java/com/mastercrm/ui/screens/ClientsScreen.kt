@@ -131,7 +131,7 @@ fun ClientsScreen() {
                                 if (now - lastWhatsAppClickTime > 800) {
                                     lastWhatsAppClickTime = now
                                     val normalized = normalizeUkrainianPhone(client.phone)
-                                    val text = Uri.encode("Привіт, ${client.firstName}! 💅 Нагадуємо про візит до MasterCRM або час оновити манікюр!")
+                                    val text = Uri.encode("Привіт, ${client.firstName}! Нагадуємо про візит до JuNail Studio або час оновити манікюр.")
                                     val intent = Intent(
                                         Intent.ACTION_VIEW,
                                         Uri.parse("https://wa.me/$normalized?text=$text")
@@ -228,13 +228,14 @@ fun ClientCard(
     val initials = remember(client.firstName, client.lastName) {
         val f = client.firstName.take(1)
         val l = (client.lastName ?: "").take(1)
-        (f + l).uppercase(Locale.getDefault()).ifBlank { "💅" }
+        (f + l).uppercase(Locale.getDefault()).ifBlank { "К" }
     }
 
-    ElevatedCard(
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+    Card(
+        shape = RoundedCornerShape(14.dp),
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, DividerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
@@ -249,14 +250,14 @@ fun ClientCard(
                 Box(
                     modifier = Modifier
                         .size(46.dp)
-                        .background(RosePrimary.copy(alpha = 0.15f), CircleShape),
+                        .background(RoseTint, CircleShape),
                     contentAlignment = Alignment.Center
                 ) {
                     Text(
                         text = initials,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = RosePrimary,
-                        fontSize = 16.sp
+                        fontSize = 15.sp
                     )
                 }
 
@@ -267,19 +268,19 @@ fun ClientCard(
                         Text(
                             text = "${client.firstName} ${client.lastName ?: ""}".trim(),
                             style = MaterialTheme.typography.titleMedium,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                         if (isVip) {
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
-                                    .background(Color(0xFFFFD700), RoundedCornerShape(6.dp))
+                                    .background(RoseTint, RoundedCornerShape(6.dp))
                                     .padding(horizontal = 6.dp, vertical = 2.dp)
                             ) {
                                 Text(
-                                    text = "VIP ⭐",
-                                    color = Color.Black,
-                                    fontWeight = FontWeight.Bold,
+                                    text = "VIP",
+                                    color = RosePrimary,
+                                    fontWeight = FontWeight.SemiBold,
                                     fontSize = 10.sp
                                 )
                             }
@@ -288,22 +289,22 @@ fun ClientCard(
                     Text(
                         text = client.phone,
                         style = MaterialTheme.typography.bodyMedium,
-                        color = Color.Gray
+                        color = TextSecondary
                     )
                 }
 
                 // LTV Badge
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "${client.totalSpent.toInt()} ₴",
+                        text = "${client.totalSpent.toInt()} грн",
                         style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
                         color = RosePrimary
                     )
                     Text(
                         text = "LTV",
                         fontSize = 11.sp,
-                        color = Color.Gray
+                        color = TextSecondary
                     )
                 }
             }
@@ -312,13 +313,13 @@ fun ClientCard(
                 Spacer(modifier = Modifier.height(8.dp))
                 Box(
                     modifier = Modifier
-                        .background(Color(0xFFD32F2F).copy(alpha = 0.12f), RoundedCornerShape(6.dp))
+                        .background(StatusCancelled.copy(alpha = 0.12f), RoundedCornerShape(6.dp))
                         .padding(horizontal = 8.dp, vertical = 3.dp)
                 ) {
                     Text(
-                        text = "⚠️ Чорний список (No-Show: ${client.noShowCount})",
-                        color = Color(0xFFD32F2F),
-                        fontWeight = FontWeight.Bold,
+                        text = "Чорний список (No-Show: ${client.noShowCount})",
+                        color = StatusCancelled,
+                        fontWeight = FontWeight.SemiBold,
                         fontSize = 11.sp
                     )
                 }
@@ -423,10 +424,10 @@ fun ClientDetailBottomSheet(
             item {
                 val isDanger = client.visitsSinceLastRemoval >= 3
                 OutlinedCard(
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(16.dp),
                     colors = CardDefaults.outlinedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f)),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+                    border = BorderStroke(1.dp, DividerColor),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -602,11 +603,11 @@ fun ClientDetailBottomSheet(
 
                 fun buildText(type: String): String {
                     return when (type) {
-                        "24h" -> "Привіт, ${client.firstName}! Нагадуємо про ваш запис на завтра $dateStr о $timeStr ($srvTitle). Будемо раді вас бачити у студії JuNail!"
-                        "2h" -> "Привіт, ${client.firstName}! Чекаємо на вас сьогодні о $timeStr на $srvTitle у студії JuNail! Якщо виникають запізнення, будь ласка, попередьте."
-                        "deposit" -> "Привіт, ${client.firstName}! Для фіксації вашого запису на $dateStr о $timeStr внесіть, будь ласка, завдаток. Посилання на Моно-банку: https://send.monobank.ua/jar/123456 . Дякуємо!"
-                        "review" -> "${client.firstName}, дякуємо, що відвідали студію JuNail! ✨ Як вам ваші нігтики? Нам дуже важлива ваша думка!"
-                        "2weeks" -> "Привіт, ${client.firstName}! Минуло 2 тижні з вашого візиту на $srvTitle. Як тримається покриття? Будемо раді оновити ваш манікюр!"
+                        "24h" -> "Привіт, ${client.firstName}! Нагадуємо про ваш запис на завтра $dateStr о $timeStr ($srvTitle). Будемо раді вас бачити в JuNail!"
+                        "2h" -> "Привіт, ${client.firstName}! Чекаємо на вас сьогодні о $timeStr на $srvTitle в JuNail. Якщо виникають запізнення, будь ласка, попередьте."
+                        "deposit" -> "Привіт, ${client.firstName}! Для фіксації вашого запису на $dateStr о $timeStr внесіть, будь ласка, завдаток."
+                        "review" -> "${client.firstName}, дякуємо за візит до JuNail! Як вам результат і покриття? Нам дуже важлива ваша думка."
+                        "2weeks" -> "Привіт, ${client.firstName}! Минуло 2 тижні з вашого візиту на $srvTitle. Як тримається покриття? Будемо раді оновити ваш манікюр."
                         else -> ""
                     }
                 }
@@ -615,17 +616,18 @@ fun ClientDetailBottomSheet(
                     mutableStateOf(buildText(selectedTemplateType))
                 }
 
-                ElevatedCard(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, DividerColor),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Send, contentDescription = null, tint = RosePrimary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("📲 Надіслати шаблон у Viber / WhatsApp", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Надіслати шаблон у Viber / WhatsApp", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         }
 
                         FlowRow(
@@ -639,7 +641,7 @@ fun ClientDetailBottomSheet(
                                     selectedTemplateType = "24h"
                                     compiledText = buildText("24h")
                                 },
-                                label = { Text("🔔 24 год", fontSize = 11.5.sp) }
+                                label = { Text("За 24 год", fontSize = 11.5.sp) }
                             )
                             FilterChip(
                                 selected = selectedTemplateType == "2h",
@@ -647,7 +649,7 @@ fun ClientDetailBottomSheet(
                                     selectedTemplateType = "2h"
                                     compiledText = buildText("2h")
                                 },
-                                label = { Text("⏰ 2 год", fontSize = 11.5.sp) }
+                                label = { Text("За 2 год", fontSize = 11.5.sp) }
                             )
                             FilterChip(
                                 selected = selectedTemplateType == "deposit",
@@ -655,7 +657,7 @@ fun ClientDetailBottomSheet(
                                     selectedTemplateType = "deposit"
                                     compiledText = buildText("deposit")
                                 },
-                                label = { Text("💳 Завдаток", fontSize = 11.5.sp) }
+                                label = { Text("Завдаток", fontSize = 11.5.sp) }
                             )
                             FilterChip(
                                 selected = selectedTemplateType == "review",
@@ -663,7 +665,7 @@ fun ClientDetailBottomSheet(
                                     selectedTemplateType = "review"
                                     compiledText = buildText("review")
                                 },
-                                label = { Text("💖 Відгук", fontSize = 11.5.sp) }
+                                label = { Text("Відгук", fontSize = 11.5.sp) }
                             )
                             FilterChip(
                                 selected = selectedTemplateType == "2weeks",
@@ -671,7 +673,7 @@ fun ClientDetailBottomSheet(
                                     selectedTemplateType = "2weeks"
                                     compiledText = buildText("2weeks")
                                 },
-                                label = { Text("💅 2 тижні", fontSize = 11.5.sp) }
+                                label = { Text("Через 2 тижні", fontSize = 11.5.sp) }
                             )
                         }
 
@@ -748,17 +750,18 @@ fun ClientDetailBottomSheet(
 
             // Personal Discount Selector
             item {
-                ElevatedCard(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, DividerColor),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Icon(Icons.Default.Percent, contentDescription = null, tint = RosePrimary, modifier = Modifier.size(18.dp))
                             Spacer(modifier = Modifier.width(6.dp))
-                            Text("Персональна знижка клієнта", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                            Text("Персональна знижка клієнта", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -778,10 +781,11 @@ fun ClientDetailBottomSheet(
 
             // Nail Diagnostics Card (FlowRow of FilterChips)
             item {
-                ElevatedCard(
-                    shape = RoundedCornerShape(16.dp),
-                    colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                    elevation = CardDefaults.elevatedCardElevation(defaultElevation = 2.dp),
+                Card(
+                    shape = RoundedCornerShape(14.dp),
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, DividerColor),
+                    elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -826,16 +830,16 @@ fun ClientDetailBottomSheet(
 
                             if (!latestBrief.healthNotes.isNullOrBlank()) {
                                 Text(
-                                    text = "⚠️ Особливості: ${latestBrief.healthNotes}",
-                                    color = Color(0xFFD32F2F),
+                                    text = "Особливості: ${latestBrief.healthNotes}",
+                                    color = StatusCancelled,
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.SemiBold
                                 )
                             }
                             if (!latestBrief.coffeePrefs.isNullOrBlank()) {
                                 Text(
-                                    text = "☕️ Вподобання: ${latestBrief.coffeePrefs}",
-                                    color = Color.Gray,
+                                    text = "Вподобання: ${latestBrief.coffeePrefs}",
+                                    color = TextSecondary,
                                     fontSize = 12.sp
                                 )
                             }
@@ -913,10 +917,11 @@ fun ClientDetailBottomSheet(
             } else {
                 items(appointments, key = { it.id }) { apt ->
                     val aptBrief = briefs.find { it.appointmentId == apt.id }
-                    ElevatedCard(
+                    Card(
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, DividerColor),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -970,19 +975,20 @@ fun ClientDetailBottomSheet(
 
             // Reviews & Wear Reports Section
             item {
-                Text("⭐ Відгуки та стан покриття (${reviews.size})", fontWeight = FontWeight.Bold, fontSize = 15.sp)
+                Text("Відгуки та стан покриття (${reviews.size})", fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
             }
 
             if (reviews.isEmpty()) {
                 item {
-                    Text("Відгуків від клієнта поки немає.", color = Color.Gray, fontSize = 13.sp)
+                    Text("Відгуків від клієнта поки немає.", color = TextSecondary, fontSize = 13.sp)
                 }
             } else {
                 items(reviews, key = { it.id }) { rev ->
-                    ElevatedCard(
+                    Card(
                         shape = RoundedCornerShape(12.dp),
-                        colors = CardDefaults.elevatedCardColors(containerColor = MaterialTheme.colorScheme.surface),
-                        elevation = CardDefaults.elevatedCardElevation(defaultElevation = 1.dp),
+                        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                        border = BorderStroke(1.dp, DividerColor),
+                        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(modifier = Modifier.padding(12.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -993,12 +999,12 @@ fun ClientDetailBottomSheet(
                             ) {
                                 val isWear = rev.reviewType == "WEAR_2WEEKS"
                                 Text(
-                                    if (isWear) "✨ Через 2 тижні (Носка)" else "💅 Після візиту",
+                                    if (isWear) "Через 2 тижні (Носка)" else "Після візиту",
                                     fontSize = 11.sp,
                                     color = RosePrimary,
                                     fontWeight = FontWeight.SemiBold
                                 )
-                                Text("⭐".repeat(rev.rating.coerceIn(1, 5)), fontSize = 12.sp)
+                                Text("${rev.rating.coerceIn(1, 5)} / 5", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = StatusPending)
                             }
                             if (!rev.comment.isNullOrBlank()) {
                                 Text("«${rev.comment}»", fontSize = 13.sp)

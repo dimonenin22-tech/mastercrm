@@ -15,10 +15,14 @@ private val LightColorScheme = lightColorScheme(
     secondary = RoseSecondary,
     background = RoseBackground,
     surface = SurfaceCard,
+    surfaceVariant = WarmSurfaceAlt,
+    outline = DividerColor,
+    outlineVariant = DividerColor,
     onPrimary = SurfaceCard,
     onSecondary = SurfaceCard,
     onBackground = TextPrimary,
-    onSurface = TextPrimary
+    onSurface = TextPrimary,
+    onSurfaceVariant = TextSecondary
 )
 
 @Composable
@@ -31,7 +35,10 @@ fun MasterCRMTheme(
         SideEffect {
             val window = (view.context as Activity).window
             window.statusBarColor = colorScheme.background.toArgb()
-            WindowCompat.getInsetsController(window, view).isAppearanceLightStatusBars = true
+            window.navigationBarColor = colorScheme.surface.toArgb()
+            val controller = WindowCompat.getInsetsController(window, view)
+            controller.isAppearanceLightStatusBars = true
+            controller.isAppearanceLightNavigationBars = true
         }
     }
 
