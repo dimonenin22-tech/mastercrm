@@ -741,6 +741,31 @@ def render_admin_panel_html(
             <div class="grid-4" id="fin-kpis"></div>
 
             <div class="section-head">
+                <h2>Профіль майстра</h2>
+            </div>
+            <form id="master-form" class="panel grid-2">
+                <div class="field-group">
+                    <label class="field-label" for="m-name">Імʼя майстра (показується на сайті)</label>
+                    <input id="m-name" class="input" type="text" required>
+                </div>
+                <div class="field-group">
+                    <label class="field-label" for="m-spec">Спеціалізація</label>
+                    <input id="m-spec" class="input" type="text" placeholder="Приватний майстер манікюру та педикюру">
+                </div>
+                <div class="field-group">
+                    <label class="field-label" for="m-phone">Телефон майстра</label>
+                    <input id="m-phone" class="input" type="text">
+                </div>
+                <div class="field-group">
+                    <label class="field-label" for="m-tg">Telegram ID (числовий, для сповіщень)</label>
+                    <input id="m-tg" class="input num" type="text" placeholder="Отримується командою /myid у боті">
+                </div>
+                <div style="grid-column: 1 / -1;">
+                    <button type="submit" class="btn">Зберегти профіль майстра</button>
+                </div>
+            </form>
+
+            <div class="section-head">
                 <h2>Налаштування кабінету, оплати та Telegram</h2>
             </div>
             <form id="settings-form" class="panel grid-2">
@@ -1034,6 +1059,7 @@ def render_admin_panel_html(
                     const activeM = syncData.masters.find(m => !m.deleted);
                     if (activeM) {{
                         masterId = activeM.id;
+                        store.master = activeM;
                         hdrMaster.textContent = activeM.name;
                     }}
                 }}
@@ -1347,6 +1373,12 @@ def render_admin_panel_html(
                 '<div class="kpi-card"><div class="kpi-label">Витрати й матеріали</div><div class="kpi-val num" style="color:var(--color-err)">' + Math.round(f.total_expenses || 0) + ' грн</div></div>' +
                 '<div class="kpi-card"><div class="kpi-label">Середній чек</div><div class="kpi-val num">' + Math.round(f.average_check || 0) + ' грн</div></div>';
 
+            const m = store.master || {{}};
+            document.getElementById("m-name").value = m.name || "";
+            document.getElementById("m-spec").value = m.specialization || "";
+            document.getElementById("m-phone").value = m.phone || "";
+            document.getElementById("m-tg").value = m.telegram_chat_id ? String(m.telegram_chat_id) : "";
+
             const st = store.settings || {{}};
             document.getElementById("st-name").value = st.studio_name || "";
             document.getElementById("st-phone").value = st.phone || "";
@@ -1429,6 +1461,27 @@ def render_admin_panel_html(
 
         // Client search
         document.getElementById("client-search").addEventListener("input", renderClientsAndReviews);
+
+        // Master profile save
+        document.getElementById("master-form").addEventListener("submit", async (e) => {{
+            e.preventDefault();
+            const mName = document.getElementById("m-name").value.trim();
+            if (!mName) {{
+                showToast("Вкажіть імʼя майстра");
+                return;
+            }}
+            try {{
+                await apiExec("master_update", {{
+                    master_id: masterId,
+                    name: mName,
+                    specialization: document.getElementById("m-spec").value.trim(),
+                    phone: document.getElementById("m-phone").value.trim(),
+                    telegram_chat_id: document.getElementById("m-tg").value.trim()
+                }});
+                showToast("Профіль майстра оновлено");
+                await refreshAll();
+            }} catch (err) {{ showToast(err.message); }}
+        }});
 
         // Studio settings save
         document.getElementById("settings-form").addEventListener("submit", async (e) => {{

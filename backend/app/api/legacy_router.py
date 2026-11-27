@@ -1675,7 +1675,7 @@ async def unified_exec(
 
         await db.commit()
         await db.refresh(m)
-        return ApiResponse.ok(MasterDto.model_validate(m).model_dump())
+        return ApiResponse.ok(MasterDto.model_validate(m).model_dump(mode="json"))
 
     if action == "master_update":
         if current_master.role != "owner":
@@ -1706,7 +1706,7 @@ async def unified_exec(
         m.mark_updated()
         await db.commit()
         await db.refresh(m)
-        return ApiResponse.ok(MasterDto.model_validate(m).model_dump())
+        return ApiResponse.ok(MasterDto.model_validate(m).model_dump(mode="json"))
 
     if action == "master_delete":
         if current_master.role != "owner":

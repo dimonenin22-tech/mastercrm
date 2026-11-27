@@ -106,6 +106,7 @@ fun SettingsScreen(
                     services = services,
                     onLogout = onLogout,
                     onAddMaster = { showAddMasterDialog = true },
+                    onEditMaster = { editingMaster = it },
                     onAddService = { showAddServiceDialog = true },
                     onCleanDemoData = { showCleanDemoConfirm = true }
                 )
@@ -287,6 +288,7 @@ fun StudioSettingsTab(
     services: List<ServiceEntity>,
     onLogout: () -> Unit,
     onAddMaster: () -> Unit,
+    onEditMaster: (MasterEntity) -> Unit,
     onAddService: () -> Unit,
     onCleanDemoData: () -> Unit
 ) {
@@ -312,6 +314,8 @@ fun StudioSettingsTab(
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
+                val currentMasterId = app.authRepository.getMasterId()
+                val currentMaster = masters.find { it.id == currentMasterId } ?: masters.firstOrNull { !it.deleted }
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -319,9 +323,9 @@ fun StudioSettingsTab(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = app.authRepository.getMasterName() ?: "Майстер",
+                            text = currentMaster?.name ?: (app.authRepository.getMasterName() ?: "Майстер"),
                             fontWeight = FontWeight.SemiBold,
                             fontSize = 17.sp
                         )
@@ -333,21 +337,28 @@ fun StudioSettingsTab(
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = {
-                            scope.launch(Dispatchers.IO) {
-                                try {
-                                    app.database.clearAllTables()
-                                } catch (_: Exception) {}
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (isOwner && currentMaster != null) {
+                            IconButton(onClick = { onEditMaster(currentMaster) }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Редагувати профіль", tint = MaterialTheme.colorScheme.primary)
                             }
-                            app.authRepository.clearAuth()
-                            onLogout()
-                        },
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusCancelled)
-                    ) {
-                        Icon(Icons.Default.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Вийти")
+                        }
+                        OutlinedButton(
+                            onClick = {
+                                scope.launch(Dispatchers.IO) {
+                                    try {
+                                        app.database.clearAllTables()
+                                    } catch (_: Exception) {}
+                                }
+                                app.authRepository.clearAuth()
+                                onLogout()
+                            },
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = StatusCancelled)
+                        ) {
+                            Icon(Icons.Default.Logout, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Вийти")
+                        }
                     }
                 }
             }
@@ -900,17 +911,22 @@ fun StudioSettingsTab(
                             }
                         }
 
-                        if (master.role != "owner") {
-                            IconButton(onClick = {
-                                scope.launch {
-                                    app.database.masterDao().deleteById(master.id)
-                                    app.syncRepository.queueMutation(
-                                        action = "master_delete",
-                                        payload = mapOf("master_id" to master.id)
-                                    )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            IconButton(onClick = { onEditMaster(master) }) {
+                                Icon(Icons.Default.Edit, contentDescription = "Редагувати", tint = MaterialTheme.colorScheme.primary)
+                            }
+                            if (master.role != "owner") {
+                                IconButton(onClick = {
+                                    scope.launch {
+                                        app.database.masterDao().deleteById(master.id)
+                                        app.syncRepository.queueMutation(
+                                            action = "master_delete",
+                                            payload = mapOf("master_id" to master.id)
+                                        )
+                                    }
+                                }) {
+                                    Icon(Icons.Default.Delete, contentDescription = "Видалити", tint = Color.Gray)
                                 }
-                            }) {
-                                Icon(Icons.Default.Delete, contentDescription = "Видалити", tint = Color.Gray)
                             }
                         }
                     }
