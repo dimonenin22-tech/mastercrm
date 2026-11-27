@@ -232,6 +232,9 @@ def render_admin_panel_html(
             justify-content: center;
             padding: 24px 16px;
         }}
+        .login-wrap[hidden],
+        .master-pill[hidden],
+        .btn--quiet[hidden] {{ display: none; }}
 
         .login-card {{
             width: 100%;
@@ -908,6 +911,13 @@ def render_admin_panel_html(
             return json.data;
         }}
 
+        function padTime(t) {{
+            const s = String(t || "").trim();
+            if (/^\\d:\\d{{2}}$/.test(s)) return "0" + s;
+            if (/^\\d{{2}}:\\d{{2}}$/.test(s)) return s;
+            return "09:00";
+        }}
+
         function handleSessionExpired(msg) {{
             token = "";
             localStorage.removeItem(TOKEN_KEY);
@@ -927,6 +937,7 @@ def render_admin_panel_html(
             hdrMaster.hidden = false;
             hdrRefresh.hidden = false;
             hdrLogout.hidden = false;
+            window.scrollTo(0, 0);
         }}
 
         // Populate static category select
@@ -1224,8 +1235,8 @@ def render_admin_panel_html(
                     '<tr data-dow="' + dow + '">' +
                         '<td><strong>' + name + '</strong></td>' +
                         '<td><input type="checkbox" class="sch-work" ' + (s.is_working_day ? 'checked' : '') + '></td>' +
-                        '<td><input type="time" class="input num sch-start" value="' + escapeHtml(s.start_time) + '"></td>' +
-                        '<td><input type="time" class="input num sch-end" value="' + escapeHtml(s.end_time) + '"></td>' +
+                        '<td><input type="time" class="input num sch-start" value="' + escapeHtml(padTime(s.start_time)) + '"></td>' +
+                        '<td><input type="time" class="input num sch-end" value="' + escapeHtml(padTime(s.end_time)) + '"></td>' +
                         '<td><input type="number" class="input num sch-step" min="15" step="15" style="width:82px" value="' + (s.slot_step_minutes || 30) + '"></td>' +
                     '</tr>'
                 );
